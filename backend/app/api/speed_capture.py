@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from importlib.util import find_spec
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.settings import get_settings
+from app.api.photo_uploads import add_photo, commit_photo, read_photo
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.item import Item
@@ -22,11 +21,6 @@ from app.schemas.speed_capture import (
     SpeedCaptureSessionResponse,
 )
 from app.services.activity import log_activity
-from app.services.image_processing import (
-    ImageProcessingError,
-    generate_image_variants,
-    save_image_variants,
-)
 from app.services.uploads import item_upload_dir
 
 router = APIRouter(prefix="/speed-capture", tags=["speed-capture"])
@@ -90,69 +84,40 @@ def _next_draft_number(db: Session, collection_id: int) -> int:
         .all()
     )
     highest = 0
+    # Imported or moved draft titles may contain superscripts or very long numbers.
     for name in names:
         suffix = name[len(DRAFT_NAME_PREFIX):]
-        if suffix.isdigit():
+        if suffix.isdecimal() and len(name) < 200:
             highest = max(highest, int(suffix))
     return highest + 1
 
 
-def _next_image_position(db: Session, item_id: int) -> int:
-    current = db.execute(
-        select(func.max(ItemImage.position)).where(ItemImage.item_id == item_id)
-    ).scalar_one_or_none()
-    if current is None:
-        return 0
-    return int(current) + 1
+def create_draft(db: Session, collection_id: int, owner_id: int) -> Item:
+    collection = _get_own_collection_or_404(db, collection_id, owner_id)
+    draft_number = _next_draft_number(db, collection_id)
 
+    item = Item(
+        collection_id=collection_id,
+        name=f"{DRAFT_NAME_PREFIX}{draft_number}",
+        is_draft=True,
+    )
+    db.add(item)
+    db.flush()
 
-def _read_upload(file: UploadFile) -> bytes:
-    max_bytes = get_settings().max_image_bytes
-    data = file.file.read(max_bytes + 1)
-    if not data:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Image file is empty",
-        )
-    if len(data) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Image exceeds the {max_bytes // (1024 * 1024)}MB limit",
-        )
-    return data
-
-
-def _cleanup_variants(output_dir: Path, image_id: int) -> None:
-    if not output_dir.exists():
-        return
-    for path in output_dir.glob(f"{image_id}_*.jpg"):
-        path.unlink(missing_ok=True)
-
-
-def _process_and_save_image(
-    payload: bytes,
-    output_dir: Path,
-    image_id: int,
-    db: Session,
-) -> None:
-    try:
-        variants = generate_image_variants(payload)
-    except ImageProcessingError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        ) from exc
-
-    try:
-        save_image_variants(variants.as_dict(), output_dir, image_id)
-    except Exception as exc:
-        db.rollback()
-        _cleanup_variants(output_dir, image_id)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to store image",
-        ) from exc
+    log_activity(
+        db,
+        user_id=owner_id,
+        action_type="item.created",
+        resource_type="item",
+        resource_id=item.id,
+        summary=f'Speed capture: created draft in "{collection.name}".',
+        context={
+            "item_name": item.name,
+            "collection_name": collection.name,
+            "via": "speed_capture",
+        },
+    )
+    return item
 
 
 if MULTIPART_AVAILABLE:
@@ -169,60 +134,22 @@ if MULTIPART_AVAILABLE:
         db: Session = Depends(get_db),
     ) -> SpeedCaptureNewResponse:
         """Create a new draft item and upload its first image."""
-        filename = (file.filename or "").strip()
-        if not filename:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Image filename is required",
-            )
-        safe_filename = Path(filename).name
+        filename, payload = read_photo(file)
+        item = create_draft(db, collection_id, current_user.id)
+        image = add_photo(db, item.id, filename)
+        output_dir = item_upload_dir(current_user.id, collection_id, item.id)
 
-        try:
-            payload = _read_upload(file)
-            collection = _get_own_collection_or_404(db, collection_id, current_user.id)
-            draft_number = _next_draft_number(db, collection_id)
+        commit_photo(db, payload, output_dir, image.id)
+        db.refresh(item)
+        db.refresh(image)
 
-            item = Item(
-                collection_id=collection_id,
-                name=f"{DRAFT_NAME_PREFIX}{draft_number}",
-                is_draft=True,
-            )
-            db.add(item)
-            db.flush()
-
-            image = ItemImage(item_id=item.id, filename=safe_filename, position=0)
-            db.add(image)
-            db.flush()
-
-            output_dir = item_upload_dir(current_user.id, collection_id, item.id)
-            _process_and_save_image(payload, output_dir, image.id, db)
-
-            log_activity(
-                db,
-                user_id=current_user.id,
-                action_type="item.created",
-                resource_type="item",
-                resource_id=item.id,
-                summary=f'Speed capture: created draft in "{collection.name}".',
-                context={
-                    "item_name": item.name,
-                    "collection_name": collection.name,
-                    "via": "speed_capture",
-                },
-            )
-            db.commit()
-            db.refresh(item)
-            db.refresh(image)
-
-            return SpeedCaptureNewResponse(
-                item_id=item.id,
-                item_name=item.name,
-                image_id=image.id,
-                image_count=1,
-                collection_id=collection_id,
-            )
-        finally:
-            file.file.close()
+        return SpeedCaptureNewResponse(
+            item_id=item.id,
+            item_name=item.name,
+            image_id=image.id,
+            image_count=1,
+            collection_id=collection_id,
+        )
 
     @router.post(
         "/{collection_id}/items/{item_id}/add",
@@ -237,47 +164,31 @@ if MULTIPART_AVAILABLE:
         db: Session = Depends(get_db),
     ) -> SpeedCaptureAddResponse:
         """Add another image to an existing draft item."""
-        filename = (file.filename or "").strip()
-        if not filename:
+        filename, payload = read_photo(file)
+        _get_own_collection_or_404(db, collection_id, current_user.id)
+        item = _get_own_draft_or_404(db, item_id, current_user.id)
+
+        if item.collection_id != collection_id:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Image filename is required",
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Draft item not found",
             )
-        safe_filename = Path(filename).name
 
-        try:
-            payload = _read_upload(file)
-            _get_own_collection_or_404(db, collection_id, current_user.id)
-            item = _get_own_draft_or_404(db, item_id, current_user.id)
+        image = add_photo(db, item.id, filename)
+        output_dir = item_upload_dir(current_user.id, collection_id, item.id)
 
-            if item.collection_id != collection_id:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Draft item not found",
-                )
+        total_images = db.execute(
+            select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
+        ).scalar_one()
 
-            position = _next_image_position(db, item.id)
-            image = ItemImage(item_id=item.id, filename=safe_filename, position=position)
-            db.add(image)
-            db.flush()
+        commit_photo(db, payload, output_dir, image.id)
+        db.refresh(image)
 
-            output_dir = item_upload_dir(current_user.id, collection_id, item.id)
-            _process_and_save_image(payload, output_dir, image.id, db)
-
-            total_images = db.execute(
-                select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
-            ).scalar_one()
-
-            db.commit()
-            db.refresh(image)
-
-            return SpeedCaptureAddResponse(
-                item_id=item.id,
-                image_id=image.id,
-                image_count=total_images,
-            )
-        finally:
-            file.file.close()
+        return SpeedCaptureAddResponse(
+            item_id=item.id,
+            image_id=image.id,
+            image_count=total_images,
+        )
 
 else:  # pragma: no cover
 

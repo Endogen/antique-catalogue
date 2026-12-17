@@ -121,22 +121,22 @@ def test_direct_and_resumable_uploads_respect_the_configured_limit(monkeypatch, 
     from fastapi import HTTPException, UploadFile
     from pydantic import ValidationError
 
-    from app.api.images import _read_upload as read_item
+    from app.api.photo_uploads import read_photo
     from app.api.resumable import Start
-    from app.api.speed_capture import _read_upload as read_capture
 
     monkeypatch.setenv("MAX_IMAGE_BYTES", str(limit))
     get_settings.cache_clear()
     payload = b"x" * limit
-    for read in (read_item, read_capture):
-        assert read(UploadFile(file=BytesIO(payload))) == payload
-        with pytest.raises(HTTPException) as error:
-            read(UploadFile(file=BytesIO(payload + b"x")))
-        assert error.value.status_code == 413
+    assert read_photo(UploadFile(file=BytesIO(payload), filename="test.jpg"))[1] == payload
+    with pytest.raises(HTTPException) as error:
+        read_photo(UploadFile(file=BytesIO(payload + b"x"), filename="test.jpg"))
+    assert error.value.status_code == 413
+    expected = "1024 bytes" if limit == 1024 else "12MB"
+    assert error.value.detail == f"Image exceeds the limit of {expected}"
     request = {"id": uuid4(), "target": {"mode": "capture-new", "collection_id": 1},
                "filename": "photo.jpg", "size": limit}
     assert Start.model_validate(request).size == limit
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match=expected):
         Start.model_validate({**request, "size": limit + 1})
 
 
@@ -164,3 +164,18 @@ def test_photo_at_pixel_limit_is_accepted(monkeypatch):
     monkeypatch.setattr(image_processing, "MAX_IMAGE_PIXELS", 1000)
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
     assert _size(generate_image_variants(payload).as_dict()["original"]) == (40, 25)
+
+
+def test_small_photo_is_encoded_once_for_identical_variants(monkeypatch):
+    sizes = []
+    encode = image_processing._encode_jpeg
+
+    def record_size(image):
+        sizes.append(image.size)
+        return encode(image)
+
+    monkeypatch.setattr(image_processing, "_encode_jpeg", record_size)
+    variants = generate_image_variants(_photo(80, 60)).as_dict()
+    assert set(variants) == set(VARIANT_NAMES)
+    assert len(set(variants.values())) == 1
+    assert sizes == [(80, 60)]

@@ -49,7 +49,8 @@ class Record(BaseModel):
 
 class Photo(Record):
     path: str = Field(pattern=r"^photos/[0-9]+/[0-9]+\.jpg$")
-    filename: str = Field(min_length=1, max_length=255)
+    # Legacy filenames are display metadata. Only the validated ZIP path is opened.
+    filename: str
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     created_at: datetime
 
@@ -350,9 +351,10 @@ def restore(
                     )
                     db.add(image)
                     db.flush()
-                    variants = generate_image_variants(zipfile.read(photo.path)).as_dict()
+                    original = zipfile.read(photo.path)
+                    variants = generate_image_variants(original).as_dict()
                     # Keep the stored original byte-for-byte; only rebuild display variants.
-                    variants["original"] = zipfile.read(photo.path)
+                    variants["original"] = original
                     save_image_variants(
                         variants, item_upload_dir(user.id, collection.id, item.id), image.id
                     )

@@ -112,16 +112,19 @@ def build_variant_filename(image_id: int | str, variant: str) -> str:
 
 
 def generate_image_variants(data: bytes) -> ProcessedImageVariants:
-    base_image = _open_image(data)
-    sizes = variant_max_sizes()
     variants: dict[str, bytes] = {}
-    for variant in VARIANT_NAMES:
-        max_size = sizes[variant]
-        # Never upscale: a variant larger than the source is just wasted bytes.
-        if max_size is None or max(base_image.size) <= max_size:
-            variants[variant] = _encode_jpeg(base_image)
-        else:
-            variants[variant] = _encode_jpeg(_resize_image(base_image, max_size))
+    encoded: dict[int, bytes] = {}
+    with _open_image(data) as image:
+        longest = max(image.size)
+        for variant, limit in variant_max_sizes().items():
+            size = min(limit or longest, longest)
+            if size not in encoded:
+                if size == longest:
+                    encoded[size] = _encode_jpeg(image)
+                else:
+                    with _resize_image(image, size) as resized:
+                        encoded[size] = _encode_jpeg(resized)
+            variants[variant] = encoded[size]
     return ProcessedImageVariants(variants)
 
 

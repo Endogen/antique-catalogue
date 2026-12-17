@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 from importlib.util import find_spec
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_optional_user
-from app.core.settings import get_settings
+from app.api.photo_uploads import add_photo, commit_photo, read_photo
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.item import Item
@@ -21,10 +20,9 @@ from app.services.image_processing import (
     ImageProcessingError,
     build_variant_filename,
     generate_image_variant,
-    generate_image_variants,
     save_image_variants,
 )
-from app.services.uploads import item_upload_dir
+from app.services.uploads import delete_photo_files, item_upload_dir
 
 router = APIRouter(prefix="/items/{item_id}/images", tags=["images"])
 serve_router = APIRouter(prefix="/images", tags=["images"])
@@ -107,39 +105,6 @@ def _get_image_with_context(db: Session, image_id: int) -> tuple[ItemImage, Item
     return image, item, collection
 
 
-def _get_next_position(db: Session, item_id: int) -> int:
-    current = db.execute(
-        select(func.max(ItemImage.position)).where(ItemImage.item_id == item_id)
-    ).scalar_one_or_none()
-    if current is None:
-        return 0
-    return int(current) + 1
-
-
-def _cleanup_variants(output_dir: Path, image_id: int) -> None:
-    if not output_dir.exists():
-        return
-    pattern = f"{image_id}_*.jpg"
-    for path in output_dir.glob(pattern):
-        path.unlink(missing_ok=True)
-
-
-def _read_upload(file: UploadFile) -> bytes:
-    max_bytes = get_settings().max_image_bytes
-    data = file.file.read(max_bytes + 1)
-    if not data:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Image file is empty",
-        )
-    if len(data) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Image exceeds the {max_bytes // (1024 * 1024)}MB limit",
-        )
-    return data
-
-
 def _resequence_positions(images: list[ItemImage]) -> None:
     for position, image in enumerate(images):
         image.position = position
@@ -160,48 +125,13 @@ if MULTIPART_AVAILABLE:
         current_user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> ItemImageResponse:
-        filename = (file.filename or "").strip()
-        if not filename:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Image filename is required",
-            )
-        safe_filename = Path(filename).name
-
-        try:
-            payload = _read_upload(file)
-            item = _get_item_or_404(db, item_id, current_user.id)
-            position = _get_next_position(db, item.id)
-
-            image = ItemImage(item_id=item.id, filename=safe_filename, position=position)
-            db.add(image)
-            db.flush()
-
-            output_dir = item_upload_dir(current_user.id, item.collection_id, item.id)
-            try:
-                variants = generate_image_variants(payload)
-            except ImageProcessingError as exc:
-                db.rollback()
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=str(exc),
-                ) from exc
-
-            try:
-                save_image_variants(variants.as_dict(), output_dir, image.id)
-            except Exception as exc:
-                db.rollback()
-                _cleanup_variants(output_dir, image.id)
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Failed to store image",
-                ) from exc
-
-            db.commit()
-            db.refresh(image)
-            return image
-        finally:
-            file.file.close()
+        filename, payload = read_photo(file)
+        item = _get_item_or_404(db, item_id, current_user.id)
+        image = add_photo(db, item.id, filename)
+        output_dir = item_upload_dir(current_user.id, item.collection_id, item.id)
+        commit_photo(db, payload, output_dir, image.id)
+        db.refresh(image)
+        return image
 else:
 
     @router.post(
@@ -296,10 +226,9 @@ def delete_image(
     image = _get_image_or_404(db, item_id, image_id, current_user.id)
 
     output_dir = item_upload_dir(current_user.id, item.collection_id, item.id)
-    _cleanup_variants(output_dir, image.id)
-
     db.delete(image)
     db.commit()
+    delete_photo_files(output_dir, image_id)
     return MessageResponse(message="Image deleted")
 
 

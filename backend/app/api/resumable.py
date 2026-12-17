@@ -1,7 +1,6 @@
 """Bounded chunk transfers; completion and its receipt commit together."""
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -12,21 +11,15 @@ from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
 from app.api.deps import get_current_user
-from app.api.images import _cleanup_variants, _get_item_or_404, _get_next_position
-from app.api.speed_capture import _get_own_collection_or_404, _next_draft_number
+from app.api.images import _get_item_or_404
+from app.api.photo_uploads import add_photo, commit_photo, photo_filename, photo_limit_message
+from app.api.speed_capture import _get_own_collection_or_404, create_draft
 from app.core.settings import get_settings
 from app.db.session import get_db
-from app.models.item import Item
 from app.models.item_image import ItemImage
 from app.models.transfer import UploadSession
 from app.models.user import User
 from app.schemas.images import ItemImageResponse
-from app.services.activity import log_activity
-from app.services.image_processing import (
-    ImageProcessingError,
-    generate_image_variants,
-    save_image_variants,
-)
 from app.services.uploads import item_upload_dir
 
 router = APIRouter(prefix="/uploads", tags=["resumable uploads"])
@@ -53,6 +46,13 @@ class Start(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     size: int = Field(gt=0)
 
+    @field_validator("filename")
+    @classmethod
+    def _valid_filename(cls, value: str) -> str:
+        # Retain the original string for idempotent retries of existing uploads.
+        photo_filename(value)
+        return value
+
     @field_validator("size")
     @classmethod
     def _within_configured_limit(cls, value: int) -> int:
@@ -60,7 +60,7 @@ class Start(BaseModel):
         # MAX_IMAGE_BYTES applies here as well as to direct uploads.
         max_bytes = get_settings().max_image_bytes
         if value > max_bytes:
-            raise ValueError(f"Image exceeds the {max_bytes // (1024 * 1024)}MB limit")
+            raise ValueError(photo_limit_message(max_bytes))
         return value
 
 
@@ -202,58 +202,29 @@ def complete(
     if session.received != session.size:
         raise HTTPException(409, "Upload is incomplete")
     item = target_item(db, session.target, user)
-    try:
-        variants = generate_image_variants(session.data)
-    except ImageProcessingError as exc:
-        raise HTTPException(422, str(exc)) from exc
     if item is None:
-        cid = session.target["collection_id"]
-        collection = _get_own_collection_or_404(db, cid, user.id)
-        item = Item(collection_id=cid, name=f"Draft {_next_draft_number(db, cid)}", is_draft=True)
-        db.add(item)
-        db.flush()
-        log_activity(
-            db,
-            user_id=user.id,
-            action_type="item.created",
-            resource_type="item",
-            resource_id=item.id,
-            summary=f'Speed capture: created draft in "{collection.name}".',
-            context={
-                "item_name": item.name,
-                "collection_name": collection.name,
-                "via": "speed_capture",
-            },
-        )
-    image = ItemImage(
-        item_id=item.id,
-        filename=Path(session.filename).name,
-        position=_get_next_position(db, item.id),
-    )
-    db.add(image)
-    db.flush()
-    output = item_upload_dir(user.id, item.collection_id, item.id)
-    image_id = image.id
+        item = create_draft(db, session.target["collection_id"], user.id)
     try:
-        save_image_variants(variants.as_dict(), output, image.id)
-        result = ItemImageResponse.model_validate(image).model_dump(mode="json")
-        result.update(
-            mode=session.target["mode"],
-            item_id=item.id,
-            item_name=item.name,
-            image_id=image.id,
-            collection_id=item.collection_id,
-            image_count=db.scalar(
-                select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
-            ),
-        )
-        session.result = result
-        session.data = b""
-        db.commit()
-    except Exception:
-        _cleanup_variants(output, image_id)
-        db.rollback()
-        raise
+        filename = photo_filename(session.filename)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    image = add_photo(db, item.id, filename)
+    output = item_upload_dir(user.id, item.collection_id, item.id)
+    result = ItemImageResponse.model_validate(image).model_dump(mode="json")
+    result.update(
+        mode=session.target["mode"],
+        item_id=item.id,
+        item_name=item.name,
+        image_id=image.id,
+        collection_id=item.collection_id,
+        image_count=db.scalar(
+            select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
+        ),
+    )
+    session.result = result
+    payload = session.data
+    session.data = b""
+    commit_photo(db, payload, output, image.id)
     return status(session)
 
 

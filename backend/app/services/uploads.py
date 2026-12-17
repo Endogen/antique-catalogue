@@ -89,3 +89,11 @@ def move_item_uploads(
         raise
     else:
         _remove_tree(source)
+
+
+def delete_photo_files(output_dir: Path, image_id: int) -> None:
+    for path in output_dir.glob(f"{image_id}_*.jpg"):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Failed to remove photo %s", path, exc_info=True)
