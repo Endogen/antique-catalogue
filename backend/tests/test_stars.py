@@ -221,7 +221,7 @@ def test_starring_public_content_logs_activity_for_actor_and_owner(
                 "item.starred",
                 "collection.starred",
             ]
-            assert viewer_payload[0]["target_path"] == f"/explore/{collection_id}"
+            assert viewer_payload[0]["target_path"] == f"/explore/{collection_id}/items/{item_id}"
             assert viewer_payload[1]["target_path"] == f"/explore/{collection_id}"
 
             owner_activity = await client.get("/activity", headers=owner_headers)
@@ -239,6 +239,19 @@ def test_starring_public_content_logs_activity_for_actor_and_owner(
             assert viewer_email not in owner_payload[1]["summary"]
             assert f"@{viewer_username}" in owner_payload[0]["summary"]
             assert f"@{viewer_username}" in owner_payload[1]["summary"]
+
+            target = await _create_collection(
+                client, owner_headers, name="New Cabinet", is_public=True
+            )
+            moved = await client.patch(
+                f"/collections/{collection_id}/items/{item_id}",
+                headers=owner_headers,
+                json={"collection_id": target},
+            )
+            assert moved.json()["is_draft"] is True
+            history = (await client.get("/activity", headers=viewer_headers)).json()
+            assert history[0]["target_path"] is None
+            assert history[1]["target_path"] == f"/explore/{collection_id}"
 
     asyncio.run(_flow())
 
@@ -328,7 +341,9 @@ def test_starred_lists_are_searchable_and_skip_now_private_content(
             items_payload = starred_items.json()
             assert len(items_payload) == 1
             assert items_payload[0]["id"] == public_item_id
-            assert items_payload[0]["target_path"] == f"/explore/{public_collection_id}"
+            assert items_payload[0]["target_path"] == (
+                f"/explore/{public_collection_id}/items/{public_item_id}"
+            )
             assert items_payload[0]["star_count"] == 1
 
             searched_collections = await client.get(
@@ -361,6 +376,11 @@ def test_starred_lists_are_searchable_and_skip_now_private_content(
             now_hidden_items = await client.get("/stars/items", headers=viewer_headers)
             assert now_hidden_items.status_code == 200
             assert now_hidden_items.json() == []
+
+            history = (await client.get("/activity", headers=viewer_headers)).json()
+            assert [event["target_path"] for event in history[:2]] == [None, None]
+            owner_history = (await client.get("/activity", headers=owner_headers)).json()
+            assert owner_history[0]["target_path"] == f"/collections/{public_collection_id}"
 
     asyncio.run(_flow())
 

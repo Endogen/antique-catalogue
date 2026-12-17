@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.db.catalogue_queries import image_count, matches_text, primary_image_id
+from app.db.catalogue_queries import (
+    image_count,
+    matches_text,
+    primary_image_id,
+    visible_collection,
+    visible_item,
+)
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.collection_star import CollectionStar
@@ -17,7 +23,7 @@ from app.schemas.stars import (
     StarredItemResponse,
     StarStatusResponse,
 )
-from app.services.activity import log_activity
+from app.services.activity import catalogue_path, log_activity
 
 router = APIRouter(prefix="/stars", tags=["stars"])
 
@@ -37,7 +43,7 @@ def _get_collection_for_star_or_404(db: Session, collection_id: int, user_id: in
         db.execute(
             select(Collection).where(
                 Collection.id == collection_id,
-                or_(Collection.owner_id == user_id, Collection.is_public.is_(True)),
+                visible_collection(user_id),
             )
         )
         .scalars()
@@ -56,10 +62,7 @@ def _get_item_for_star_or_404(db: Session, collection_id: int, item_id: int, use
             .where(
                 Item.id == item_id,
                 Item.collection_id == collection_id,
-                or_(
-                    Collection.owner_id == user_id,
-                    and_(Collection.is_public.is_(True), Item.is_draft.is_(False)),
-                ),
+                visible_item(user_id),
             )
         )
         .scalars()
@@ -102,7 +105,7 @@ def list_starred_collections(
         .outerjoin(star_counts, star_counts.c.collection_id == Collection.id)
         .where(
             CollectionStar.user_id == current_user.id,
-            or_(Collection.owner_id == current_user.id, Collection.is_public.is_(True)),
+            visible_collection(current_user.id),
         )
     )
 
@@ -118,11 +121,7 @@ def list_starred_collections(
 
     results: list[StarredCollectionResponse] = []
     for starred_at, collection, item_count, star_count in rows:
-        target_path = (
-            f"/collections/{collection.id}"
-            if collection.owner_id == current_user.id
-            else f"/explore/{collection.id}"
-        )
+        target_path = catalogue_path(collection.id, owned=collection.owner_id == current_user.id)
         results.append(
             StarredCollectionResponse(
                 id=collection.id,
@@ -169,10 +168,7 @@ def list_starred_items(
         .outerjoin(star_counts, star_counts.c.item_id == Item.id)
         .where(
             ItemStar.user_id == current_user.id,
-            or_(
-                Collection.owner_id == current_user.id,
-                and_(Collection.is_public.is_(True), Item.is_draft.is_(False)),
-            ),
+            visible_item(current_user.id),
         )
     )
 
@@ -186,10 +182,8 @@ def list_starred_items(
 
     results: list[StarredItemResponse] = []
     for starred_at, item, collection_name, owner_id, image_id, count, star_count in rows:
-        target_path = (
-            f"/collections/{item.collection_id}/items/{item.id}"
-            if owner_id == current_user.id
-            else f"/explore/{item.collection_id}"
+        target_path = catalogue_path(
+            item.collection_id, owned=owner_id == current_user.id, item_id=item.id
         )
         results.append(
             StarredItemResponse(

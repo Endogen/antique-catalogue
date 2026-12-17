@@ -1,7 +1,8 @@
 """SQL expressions shared by catalogue, search, favourites and admin views."""
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
+from app.models.collection import Collection
 from app.models.item import Item
 from app.models.item_image import ItemImage
 
@@ -28,4 +29,15 @@ def image_count():
         .where(ItemImage.item_id == Item.id)
         .scalar_subquery()
         .label("image_count")
+    )
+
+
+def visible_collection(user_id: int):
+    return or_(Collection.owner_id == user_id, Collection.is_public.is_(True))
+
+
+def visible_item(user_id: int):
+    return or_(
+        Collection.owner_id == user_id,
+        and_(Collection.is_public.is_(True), Item.is_draft.is_(False)),
     )

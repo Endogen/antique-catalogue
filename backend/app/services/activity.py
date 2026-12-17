@@ -43,3 +43,9 @@ def log_activity(
         return
 
     db.execute(delete(ActivityLog).where(ActivityLog.id.in_(overflow_ids)))
+
+
+def catalogue_path(collection_id: int, *, owned: bool, item_id: int | None = None) -> str:
+    root = "collections" if owned else "explore"
+    path = f"/{root}/{collection_id}"
+    return path if item_id is None else f"{path}/items/{item_id}"
