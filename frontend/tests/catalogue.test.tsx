@@ -138,3 +138,42 @@ describe("numeric metadata", () => {
     expect(validateMetadata(numeric, { "1": "9.5" }, key => key)).toEqual({ payload: { Manufacturer: 9.5 }, errors: [] });
   });
 });
+
+describe("metadata round trips", () => {
+  it("retains a case-sensitive choice when only the name is edited", async () => {
+    const save = vi.fn();
+    const choice = { ...fields[0], field_type: "select" as const, options: { options: ["US", "us"] } };
+    render(<ItemForm fields={[choice]} initialValues={{ name: "Plate", metadata: { Manufacturer: "us" } }} onSubmit={save} submitLabel="Save" />);
+    await userEvent.type(screen.getByLabelText("Item name"), " set");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ metadata: { Manufacturer: "us" } })));
+  });
+
+  it.each(["constructor", "toString", "__proto__"])("reads only saved values for %s", name => {
+    const schema = [{ ...fields[0], name }];
+    expect(buildMetadataDefaults(schema, {})["1"]).toBe("");
+  });
+
+  it("serializes a field literally named __proto__", () => {
+    const result = validateMetadata([{ ...fields[0], name: "__proto__" }], { "1": "Meissen" }, key => key);
+    expect(JSON.stringify(result.payload)).toBe('{"__proto__":"Meissen"}');
+  });
+
+  it("rejects a date that would roll into the next month", () => {
+    const schema = [{ ...fields[0], field_type: "date" as const }];
+    expect(validateMetadata(schema, { "1": "2025-02-29" }, key => key).errors).toHaveLength(1);
+    expect(validateMetadata(schema, { "1": "2024-02-29" }, key => key).payload).toEqual({ Manufacturer: "2024-02-29" });
+  });
+
+  it("keeps unsaved edits when the schema is refreshed", async () => {
+    const props = { initialValues: { name: "Plate" }, onSubmit: vi.fn(), submitLabel: "Save" };
+    const view = render(<ItemForm fields={fields} {...props} />);
+    await userEvent.type(screen.getByLabelText("Item name"), " set");
+    await userEvent.type(screen.getByLabelText("Manufacturer"), "Meissen");
+    view.rerender(<ItemForm fields={[{ ...fields[0], position: 2 }]} {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      name: "Plate set", metadata: { Manufacturer: "Meissen" }
+    })));
+  });
+});

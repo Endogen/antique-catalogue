@@ -44,7 +44,7 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { timestampFilter } from "@/lib/metadata-form";
+import { extractOptions, timestampFilter } from "@/lib/metadata-form";
 import { formatMetadataNumber } from "@/lib/format";
 import { Card, EmptyState } from "@/components/ui/card";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
@@ -87,30 +87,6 @@ const highlightCardClass =
 
 const sortFields = (items: FieldDefinitionResponse[]) =>
   [...items].sort((a, b) => a.position - b.position || a.id - b.id);
-
-const normalizeOptions = (values: string[]) => {
-  const map = new Map<string, string>();
-  values.forEach((raw) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return;
-    }
-    const key = trimmed.toLowerCase();
-    if (!map.has(key)) {
-      map.set(key, trimmed);
-    }
-  });
-  return Array.from(map.values());
-};
-
-const extractOptions = (options?: { options?: unknown } | null) => {
-  if (!options || !Array.isArray(options.options)) {
-    return [];
-  }
-  return normalizeOptions(
-    options.options.filter((value): value is string => typeof value === "string")
-  );
-};
 
 export default function CollectionDetailPage() {
   const params = useParams();

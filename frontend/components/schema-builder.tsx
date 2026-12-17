@@ -31,9 +31,9 @@ import {
   isApiError,
   type FieldDefinitionCreatePayload,
   type FieldDefinitionResponse,
-  type FieldDefinitionUpdatePayload,
-  type FieldOptions
+  type FieldDefinitionUpdatePayload
 } from "@/lib/api";
+import { extractOptions, normalizeOptions } from "@/lib/metadata-form";
 
 const createFieldSchema = (t: (key: string) => string) =>
   z.object({
@@ -72,28 +72,6 @@ const defaultValues: FieldFormValues = {
   field_type: "text",
   is_required: false,
   is_private: false
-};
-
-const normalizeOptions = (values: string[]) => {
-  const map = new Map<string, string>();
-  values.forEach((raw) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return;
-    }
-    const key = trimmed.toLowerCase();
-    if (!map.has(key)) {
-      map.set(key, trimmed);
-    }
-  });
-  return Array.from(map.values());
-};
-
-const extractOptions = (options?: FieldOptions | null) => {
-  if (!options?.options || !Array.isArray(options.options)) {
-    return [];
-  }
-  return normalizeOptions(options.options.filter((value) => typeof value === "string"));
 };
 
 const getTypeMeta = (

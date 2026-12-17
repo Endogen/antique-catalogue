@@ -1,3 +1,15 @@
+import type { FieldOptions } from "@/lib/api";
+
+// The API validates select values case-sensitively. Keep distinct choices intact.
+export function normalizeOptions(values: string[]): string[] {
+  return [...new Set(values.map(value => value.trim()).filter(Boolean))];
+}
+
+export function extractOptions(options?: FieldOptions | null): string[] {
+  if (!Array.isArray(options?.options)) return [];
+  return normalizeOptions(options.options.filter(value => typeof value === "string"));
+}
+
 // Timestamps with offsets describe instants; legacy values without offsets are local wall time.
 export function timestampInput(value: string): string {
   const raw = value.trim().replace(" ", "T");

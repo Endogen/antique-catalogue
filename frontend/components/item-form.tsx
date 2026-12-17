@@ -5,11 +5,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { timestampInput, serializeTimestamp } from "@/lib/metadata-form";
+import { extractOptions, timestampInput, serializeTimestamp } from "@/lib/metadata-form";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/components/i18n-provider";
-import type { FieldDefinitionResponse, FieldOptions } from "@/lib/api";
+import type { FieldDefinitionResponse } from "@/lib/api";
 import { Eyebrow } from "@/components/ui/typography";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/card";
@@ -80,28 +80,6 @@ const buildFieldTypeLabels = (t: (key: string) => string): Record<string, string
 const sortFields = (items: FieldDefinitionResponse[]) =>
   [...items].sort((a, b) => a.position - b.position || a.id - b.id);
 
-const normalizeOptions = (values: string[]) => {
-  const map = new Map<string, string>();
-  values.forEach((raw) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return;
-    }
-    const key = trimmed.toLowerCase();
-    if (!map.has(key)) {
-      map.set(key, trimmed);
-    }
-  });
-  return Array.from(map.values());
-};
-
-const extractOptions = (options?: FieldOptions | null) => {
-  if (!options?.options || !Array.isArray(options.options)) {
-    return [];
-  }
-  return normalizeOptions(options.options.filter((value) => typeof value === "string"));
-};
-
 const isEmptyValue = (value: unknown) =>
   value === null ||
   value === undefined ||
@@ -124,7 +102,7 @@ export const buildMetadataDefaults = (
   const defaults: Record<string, unknown> = {};
   fields.forEach((field) => {
     const key = String(field.id);
-    const raw = metadata ? metadata[field.name] : undefined;
+    const raw = metadata && Object.hasOwn(metadata, field.name) ? metadata[field.name] : undefined;
 
     if (raw === undefined || raw === null) {
       defaults[key] = field.field_type === "checkbox" ? false : "";
@@ -185,7 +163,7 @@ export const validateMetadata = (
   t: (key: string, params?: Record<string, string | number>) => string
 ): MetadataValidationResult => {
   const errors: MetadataError[] = [];
-  const normalized: Record<string, unknown> = {};
+  const normalized: Record<string, unknown> = Object.create(null);
   const values = metadataValues ?? {};
 
   fields.forEach((field) => {
@@ -247,7 +225,7 @@ export const validateMetadata = (
         return;
       }
       const parsed = new Date(`${trimmed}T00:00:00Z`);
-      if (Number.isNaN(parsed.getTime())) {
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
         errors.push({
           fieldId: key,
           message: t("Value must be a date (YYYY-MM-DD)")
@@ -381,7 +359,7 @@ export function ItemForm({
   });
 
   React.useEffect(() => {
-    reset(defaults);
+    reset(defaults, { keepDirtyValues: true });
   }, [defaults, reset]);
 
   const registerMetadataField = React.useCallback(

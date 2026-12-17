@@ -527,6 +527,7 @@ export default function ItemDetailPage() {
         // mode only the last row flexes, keeping the right-hand gaps even.
         <div className="grid gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-8">
           <ItemForm
+            key={itemId}
             className="xl:col-start-2 xl:row-start-1"
             fields={fieldsState.data}
             initialValues={{
