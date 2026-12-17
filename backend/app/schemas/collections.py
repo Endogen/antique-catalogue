@@ -50,7 +50,7 @@ class CollectionCreateRequest(BaseModel):
 class CollectionUpdateRequest(BaseModel):
     name: str | None = Field(None, max_length=200, examples=["Vintage Cameras"])
     description: str | None = Field(None, examples=["Mid-century cameras and accessories"])
-    is_public: bool | None = Field(None, description="Whether the collection is publicly visible")
+    is_public: bool = Field(False, description="Whether the collection is publicly visible")
 
     @field_validator("name")
     @classmethod

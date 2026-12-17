@@ -47,7 +47,7 @@ class ItemUpdateRequest(BaseModel):
         description="Metadata values keyed by field name",
     )
     notes: str | None = Field(None, examples=["Updated notes"])
-    is_highlight: bool | None = Field(None, description="Whether the item is highlighted")
+    is_highlight: bool = Field(False, description="Whether the item is highlighted")
 
     @field_validator("name")
     @classmethod

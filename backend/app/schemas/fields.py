@@ -79,8 +79,8 @@ class FieldDefinitionCreateRequest(BaseModel):
 class FieldDefinitionUpdateRequest(BaseModel):
     name: str | None = Field(None, examples=["Condition"])
     field_type: str | None = Field(None, examples=["text"])
-    is_required: bool | None = Field(None)
-    is_private: bool | None = Field(None)
+    is_required: bool = Field(False)
+    is_private: bool = Field(False)
     options: dict[str, object] | None = Field(
         None,
         examples=[{"options": ["Excellent", "Good", "Fair", "Poor"]}],
@@ -95,9 +95,9 @@ class FieldDefinitionUpdateRequest(BaseModel):
 
     @field_validator("field_type")
     @classmethod
-    def validate_field_type(cls, value: str | None) -> str | None:
+    def validate_field_type(cls, value: str | None) -> str:
         if value is None:
-            return None
+            raise ValueError("Field type cannot be null")
         return _normalize_field_type(value)
 
     @field_validator("options")
