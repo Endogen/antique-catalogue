@@ -42,6 +42,12 @@ def test_migrations_preserve_legacy_values_and_match_models(tmp_path):
             "VALUES (1,'Vase',?,0,0,0)",
             [json.dumps({"Maker": "Meissen", "Lost field": "Private history"})],
         )
+        db.execute("INSERT INTO schema_templates (owner_id,name) VALUES (1,'Ceramics')")
+        db.execute(
+            "INSERT INTO schema_template_fields "
+            "(schema_template_id,name,field_type,is_required,is_private,position) "
+            "VALUES (1,'Maker','text',0,0,0)"
+        )
         db.execute("INSERT INTO item_images (item_id,filename) VALUES (1,'vase.jpg')")
     alembic("upgrade", "0018_preserve_nonfinite_metadata")
     with closing(sqlite3.connect(database)) as db, db:
@@ -61,7 +67,15 @@ def test_migrations_preserve_legacy_values_and_match_models(tmp_path):
             (1, "vase.jpg")
         ]
         assert db.execute("SELECT id FROM upload_sessions").fetchall() == [("pending",)]
-        for table in ("users", "collections", "items", "item_images"):
+        for table in (
+            "users",
+            "collections",
+            "items",
+            "item_images",
+            "field_definitions",
+            "schema_templates",
+            "schema_template_fields",
+        ):
             # Copy the original row back without its ID, then roll back this probe.
             db.execute(f"CREATE TEMP TABLE saved AS SELECT * FROM {table}")
             db.execute("UPDATE saved SET id=NULL")

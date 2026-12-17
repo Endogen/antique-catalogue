@@ -15,7 +15,10 @@ if TYPE_CHECKING:
 
 class SchemaTemplate(Base):
     __tablename__ = "schema_templates"
-    __table_args__ = (UniqueConstraint("owner_id", "name", name="uq_schema_templates_owner_name"),)
+    __table_args__ = (
+        UniqueConstraint("owner_id", "name", name="uq_schema_templates_owner_name"),
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(

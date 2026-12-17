@@ -31,6 +31,7 @@ class FieldDefinition(Base):
             name="ck_field_definitions_type",
         ),
         UniqueConstraint("collection_id", "name", name="uq_field_definitions_collection_name"),
+        {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

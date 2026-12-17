@@ -426,3 +426,34 @@ def test_resend_does_not_hold_sqlite_write_lock_during_email_delivery(tmp_path):
             assert db.scalar(select(EmailToken).where(EmailToken.user_id == user_id)) is not None
     finally:
         engine.dispose()
+
+
+def test_replacement_fields_and_templates_have_distinct_edit_targets(
+    app_with_db, db_session_factory
+):
+    async def flow(c, h, uid):
+        cid = await _create_collection(c, h)
+        field = {"name": "Maker", "field_type": "text"}
+        fid = await _create_field(c, h, cid, field)
+        assert (await c.delete(f"/collections/{cid}/fields/{fid}", headers=h)).status_code == 200
+        await _create_field(c, h, cid, {"name": "Year", "field_type": "number"})
+        stale = await c.patch(
+            f"/collections/{cid}/fields/{fid}", headers=h, json={"name": "Artist"}
+        )
+        assert stale.status_code == 404
+
+        payload = {"name": "Ceramics", "fields": [field]}
+        old = (await c.post("/schema-templates", headers=h, json=payload)).json()
+        path = f"/schema-templates/{old['id']}"
+        changed = await c.patch(
+            path, headers=h, json={"fields": [{"name": "Year", "field_type": "number"}]}
+        )
+        assert changed.json()["fields"][0]["id"] != old["fields"][0]["id"]
+        assert (await c.delete(path, headers=h)).status_code == 200
+        new = (await c.post("/schema-templates", headers=h, json=payload)).json()
+        assert new["id"] != old["id"]
+        history = (await c.get("/activity", headers=h)).json()
+        assert history[0]["target_path"] == f"/schema-templates/{new['id']}"
+        assert history[1]["target_path"] is None
+
+    run_flow(app_with_db, db_session_factory, flow)

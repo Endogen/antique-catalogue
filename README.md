@@ -537,8 +537,8 @@ this is resume-on-reopen, not an upload service that runs while the browser is s
 Avatar uploads and ZIP restore uploads are separate from the photo queue.
 
 Run `alembic upgrade head` before starting the updated backend. Migration 0019
-rebuilds the SQLite users, collections, items and image tables so deleted IDs
-stay retired. Back up the database first and allow space for the table copies.
+rebuilds the SQLite tables for users, collections, items, images, fields and
+schema templates so deleted IDs stay retired. Back up the database first and allow space for the table copies.
 The migration preserves existing IDs and reserves deleted targets recorded in
 upload sessions and activity history. It cannot identify deleted targets that
 exist only in an offline browser queue.

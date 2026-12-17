@@ -35,6 +35,7 @@ class SchemaTemplateField(Base):
             "name",
             name="uq_schema_template_fields_template_name",
         ),
+        {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

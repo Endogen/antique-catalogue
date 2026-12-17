@@ -1,4 +1,4 @@
-"""Keep durable upload targets and photo URLs from being reassigned on SQLite."""
+"""Keep durable upload targets, links and edit forms tied to their original records."""
 
 import sqlalchemy as sa
 
@@ -9,7 +9,15 @@ down_revision = "0018_preserve_nonfinite_metadata"
 branch_labels = None
 depends_on = None
 
-TABLES = ("users", "collections", "items", "item_images")
+TABLES = (
+    "users",
+    "collections",
+    "items",
+    "item_images",
+    "field_definitions",
+    "schema_templates",
+    "schema_template_fields",
+)
 
 
 def _rebuild(autoincrement: bool) -> None:
@@ -34,6 +42,7 @@ def upgrade() -> None:
         ("collections", "collection_id"),
         ("items", "item_id"),
         ("item_images", "image_id"),
+        ("schema_templates", "schema_template_id"),
     ):
         op.get_bind().execute(
             sa.text("""
