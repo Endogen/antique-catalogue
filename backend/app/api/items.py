@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from math import isfinite
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.db.catalogue_queries import image_count, matches_text, primary_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.field_definition import FieldDefinition
@@ -119,63 +121,53 @@ def _parse_search_term(value: str | None) -> str | None:
     return trimmed or None
 
 
+def _number_filter(value: str) -> int | float:
+    try:
+        if any(marker in value for marker in (".", "e", "E")):
+            number = float(value)
+            if isfinite(number):
+                return number
+        else:
+            integer = int(value)
+            if -(2**63) <= integer < 2**63:
+                return integer
+    except ValueError:
+        pass
+    raise HTTPException(422, "Filter value must be a number")
+
+
+def _select_filter(field: FieldDefinition, value: str) -> str:
+    options = (field.options or {}).get("options")
+    if not isinstance(options, list) or not options:
+        raise HTTPException(422, f"Select field '{field.name}' is missing options")
+    if value not in options:
+        raise HTTPException(422, "Filter value must be one of: " + ", ".join(map(str, options)))
+    return value
+
+
 def _parse_filter_value(field: FieldDefinition, raw_value: str) -> object:
     value = raw_value.strip()
     if not value:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Filter value cannot be blank",
-        )
-
-    if field.field_type in {"text", "select", "date", "timestamp"}:
-        if field.field_type == "select":
-            options_payload = field.options or {}
-            raw_options = options_payload.get("options")
-            if not isinstance(raw_options, list) or not raw_options:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Select field '{field.name}' is missing options",
-                )
-            if value not in raw_options:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=("Filter value must be one of: " + ", ".join(map(str, raw_options))),
-                )
-        if field.field_type == "date":
-            try:
-                date.fromisoformat(value)
-            except ValueError as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="Filter value must be a date (YYYY-MM-DD)",
-                ) from exc
-        if field.field_type == "timestamp":
-            if "T" not in value and " " not in value:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="Filter value must be a timestamp (ISO 8601)",
-                )
-            adjusted = value[:-1] + "+00:00" if value.endswith("Z") else value
-            try:
-                datetime.fromisoformat(adjusted)
-            except ValueError as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="Filter value must be a timestamp (ISO 8601)",
-                ) from exc
+        raise HTTPException(422, "Filter value cannot be blank")
+    if field.field_type == "text":
         return value
-
-    if field.field_type == "number":
+    if field.field_type == "select":
+        return _select_filter(field, value)
+    if field.field_type == "date":
         try:
-            if any(marker in value for marker in (".", "e", "E")):
-                return float(value)
-            return int(value)
+            date.fromisoformat(value)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Filter value must be a number",
-            ) from exc
-
+            raise HTTPException(422, "Filter value must be a date (YYYY-MM-DD)") from exc
+        return value
+    if field.field_type == "timestamp":
+        try:
+            if "T" not in value and " " not in value:
+                raise ValueError
+            return datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise HTTPException(422, "Filter value must be a timestamp (ISO 8601)") from exc
+    if field.field_type == "number":
+        return _number_filter(value)
     if field.field_type == "checkbox":
         lowered = value.lower()
         if lowered in {"true", "1"}:
@@ -220,7 +212,15 @@ def _apply_item_filters(
                 detail=f"Unknown metadata field '{field_name}'",
             )
         value = _parse_filter_value(field, raw_value)
-        query = query.where(_metadata_expr(field.name) == value)
+        expr = _metadata_expr(field.name)
+        if isinstance(value, datetime):
+            # A local filter with an offset also matches legacy wall-clock values.
+            keys = [func.timestamp_key(value.isoformat())]
+            if value.tzinfo:
+                keys.append(func.timestamp_key(value.replace(tzinfo=None).isoformat()))
+            query = query.where(func.timestamp_key(expr).in_(keys))
+        else:
+            query = query.where(expr == value)
     return query
 
 
@@ -247,8 +247,7 @@ def _apply_item_sort(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Metadata sorting requires field definitions",
             )
-        field_name = sort_key.split(":", 1)[1] if ":" in sort_key else sort_key.split(".", 1)[1]
-        field_name = field_name.strip()
+        field_name = sort_key[len("metadata:"):].strip()
         if not field_name:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -261,6 +260,8 @@ def _apply_item_sort(
                 detail=f"Unknown metadata field '{field_name}'",
             )
         sort_expr = _metadata_expr(field.name)
+        if field.field_type == "timestamp":
+            sort_expr = func.timestamp_key(sort_expr)
     else:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -295,20 +296,6 @@ def _validate_metadata_or_422(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=exc.errors,
         ) from exc
-
-
-def _primary_image_id_subquery():
-    return (
-        select(ItemImage.id)
-        .where(ItemImage.item_id == Item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-        .scalar_subquery()
-    )
-
-
-def _image_count_subquery():
-    return select(func.count(ItemImage.id)).where(ItemImage.item_id == Item.id).scalar_subquery()
 
 
 def _item_star_count_subquery():
@@ -366,10 +353,8 @@ def list_items(
         field_definitions = _get_field_definitions(db, collection_id)
         field_by_name = {field.name: field for field in field_definitions}
 
-    primary_image_id = _primary_image_id_subquery().label("primary_image_id")
-    image_count = _image_count_subquery().label("image_count")
     star_count = _item_star_count_subquery().label("star_count")
-    query = select(Item, primary_image_id, image_count, star_count).where(
+    query = select(Item, primary_image_id(), image_count(), star_count).where(
         Item.collection_id == collection_id
     )
     if drafts_only:
@@ -377,8 +362,7 @@ def list_items(
     elif not include_drafts:
         query = query.where(Item.is_draft.is_(False))
     if search_term:
-        pattern = f"%{search_term}%"
-        query = query.where(or_(Item.name.ilike(pattern), Item.notes.ilike(pattern)))
+        query = query.where(matches_text(search_term, Item.name, Item.notes))
     if filters:
         query = _apply_item_filters(query, filters, field_by_name or {})
 
@@ -619,6 +603,8 @@ def list_public_items(
             "Sort by 'name', 'created_at', or 'metadata:<field>' (prefix with '-' for desc)"
         ),
     ),
+    with_images: bool = Query(False, description="Only items with photos"),
+    highlighted: bool = Query(False, description="Only highlighted items"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
     limit: int = Query(50, ge=1, le=100, description="Pagination limit"),
     db: Session = Depends(get_db),
@@ -636,16 +622,17 @@ def list_public_items(
     if filters or _sort_requires_field_definitions(sort):
         field_by_name = {field.name: field for field in field_definitions if not field.is_private}
 
-    primary_image_id = _primary_image_id_subquery().label("primary_image_id")
-    image_count = _image_count_subquery().label("image_count")
     star_count = _item_star_count_subquery().label("star_count")
-    query = select(Item, primary_image_id, image_count, star_count).where(
+    query = select(Item, primary_image_id(), image_count(), star_count).where(
         Item.collection_id == collection_id,
         Item.is_draft.is_(False),
     )
+    if with_images:
+        query = query.where(Item.images.any())
+    if highlighted:
+        query = query.where(Item.is_highlight.is_(True))
     if search_term:
-        pattern = f"%{search_term}%"
-        query = query.where(or_(Item.name.ilike(pattern), Item.notes.ilike(pattern)))
+        query = query.where(matches_text(search_term, Item.name, Item.notes))
     if filters:
         query = _apply_item_filters(query, filters, field_by_name or {})
 

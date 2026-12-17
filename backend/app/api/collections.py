@@ -6,12 +6,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.db.catalogue_queries import primary_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.collection_star import CollectionStar
 from app.models.field_definition import FieldDefinition
 from app.models.item import Item
-from app.models.item_image import ItemImage
 from app.models.schema_template import SchemaTemplate
 from app.models.schema_template_field import SchemaTemplateField
 from app.models.user import User
@@ -56,16 +56,6 @@ def _get_public_collection_or_404(db: Session, collection_id: int) -> Collection
     if not collection:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
     return collection
-
-
-def _primary_image_id_subquery():
-    return (
-        select(ItemImage.id)
-        .where(ItemImage.item_id == Item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-        .scalar_subquery()
-    )
 
 
 def _collection_item_count(collection_id: int):
@@ -455,9 +445,8 @@ def get_featured_collection_items(db: Session = Depends(get_db)) -> list[Feature
         .where(Collection.id == collection_id)
     ).scalar_one_or_none()
 
-    primary_image_id = _primary_image_id_subquery().label("primary_image_id")
     rows = db.execute(
-        select(Item, primary_image_id)
+        select(Item, primary_image_id())
         .where(
             Item.collection_id == collection_id,
             Item.is_featured.is_(True),

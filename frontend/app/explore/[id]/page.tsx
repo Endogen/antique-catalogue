@@ -153,7 +153,9 @@ export default function PublicCollectionPage() {
     queryKey: [
       ...queryKeys.explore.collectionItems(numericCollectionId),
       debouncedSearch,
-      sort
+      sort,
+      filterImages,
+      filterHighlight
     ],
     enabled: hasCollectionId,
     initialPageParam: 0,
@@ -161,6 +163,8 @@ export default function PublicCollectionPage() {
       publicItemApi.list(numericCollectionId, {
         search: debouncedSearch || undefined,
         sort,
+        withImages: filterImages,
+        highlighted: filterHighlight,
         offset: pageParam,
         limit: PAGE_SIZE,
         signal
@@ -366,17 +370,7 @@ export default function PublicCollectionPage() {
   };
 
   const itemCount = itemsState.data.length;
-  const filteredItems = itemsState.data.filter((item) => {
-    if (filterImages) {
-      if (!item.primary_image_id) {
-        return false;
-      }
-    }
-    if (filterHighlight && !item.is_highlight) {
-      return false;
-    }
-    return true;
-  });
+  const hasFilters = Boolean(debouncedSearch || filterImages || filterHighlight);
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-background text-foreground">
@@ -619,7 +613,7 @@ export default function PublicCollectionPage() {
               </Button>
             </div>
           </Alert>
-        ) : itemsState.data.length === 0 ? (
+        ) : itemCount === 0 && !hasFilters ? (
           <Card tone="subtle" padding="lg" className="mt-6">
             <div className="flex flex-wrap items-start justify-between gap-6">
               <div>
@@ -648,7 +642,7 @@ export default function PublicCollectionPage() {
           </Card>
         ) : (
           <div className="mt-6 space-y-4">
-            {filteredItems.length === 0 ? (
+            {itemCount === 0 ? (
               <Card tone="subtle" padding="lg">
                 <div className="flex flex-wrap items-start justify-between gap-6">
                   <div>
@@ -683,7 +677,7 @@ export default function PublicCollectionPage() {
               </Card>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
-                {filteredItems.map((item) => {
+                {itemsState.data.map((item) => {
                   const metadataEntries = Object.entries(item.metadata ?? {});
                   const imageId = item.primary_image_id ?? null;
                   const imageCount = item.image_count ?? 0;
@@ -738,7 +732,7 @@ export default function PublicCollectionPage() {
               {loadMoreError ? (
                 <p className="text-xs text-destructive">{t(loadMoreError)}</p>
               ) : null}
-              {itemsState.hasMore ? (
+              {itemCount === 0 ? null : itemsState.hasMore ? (
                 <Button
                   variant="outline"
                   disabled={isLoadingMore}

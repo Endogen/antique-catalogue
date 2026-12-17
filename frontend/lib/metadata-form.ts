@@ -13,3 +13,13 @@ export function serializeTimestamp(input: string, original: unknown): string {
   const date = new Date(input);
   return Number.isNaN(date.getTime()) ? input : date.toISOString();
 }
+
+// Include the selected date's local offset so the API can match both stored
+// instants and older wall-clock timestamps that have no timezone.
+export function timestampFilter(input: string): string {
+  const offset = -new Date(input).getTimezoneOffset();
+  if (!Number.isFinite(offset)) return input;
+  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0");
+  const minutes = String(Math.abs(offset) % 60).padStart(2, "0");
+  return `${input}${offset < 0 ? "-" : "+"}${hours}:${minutes}`;
+}

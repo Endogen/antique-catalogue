@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.db.catalogue_queries import matches_text
 from app.db.session import get_db
 from app.models.schema_template import SchemaTemplate
 from app.models.schema_template_field import SchemaTemplateField
@@ -186,7 +187,7 @@ def list_schema_templates(
 
     term = q.strip() if q else ""
     if term:
-        query = query.where(SchemaTemplate.name.ilike(f"%{term}%"))
+        query = query.where(matches_text(term, SchemaTemplate.name))
 
     rows = db.execute(
         query.order_by(SchemaTemplate.updated_at.desc(), SchemaTemplate.id.desc())

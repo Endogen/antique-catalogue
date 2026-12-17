@@ -44,6 +44,7 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { timestampFilter } from "@/lib/metadata-form";
 import { formatMetadataNumber } from "@/lib/format";
 import { Card, EmptyState } from "@/components/ui/card";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
@@ -58,8 +59,8 @@ type ItemsState = {
 
 type FilterEntry = {
   id: string;
-  fieldId: number;
   fieldName: string;
+  queryValue: string;
   value: string;
 };
 
@@ -309,7 +310,7 @@ export default function CollectionDetailPage() {
   const draftCount = captureSessionQuery.data?.draft_count ?? null;
 
   const filterParams = React.useMemo(
-    () => filters.map((filter) => `${filter.fieldName}=${filter.value}`),
+    () => filters.map((filter) => `${filter.fieldName}=${filter.queryValue}`),
     [filters]
   );
 
@@ -414,7 +415,7 @@ export default function CollectionDetailPage() {
       ...prev,
       {
         id: `filter-${filterIdRef.current}`,
-        fieldId: selectedField.id,
+        queryValue: selectedField.field_type === "timestamp" ? timestampFilter(trimmedValue) : trimmedValue,
         fieldName: selectedField.name,
         value: trimmedValue
       }
@@ -792,7 +793,7 @@ export default function CollectionDetailPage() {
                               : "text"
                       }
                       step={
-                        selectedField?.field_type === "number" ? "any" : undefined
+                        selectedField?.field_type === "number" || selectedField?.field_type === "timestamp" ? "any" : undefined
                       }
                       className="h-10 rounded-2xl border border-border bg-card/90 px-3 text-sm text-muted-strong shadow-xs transition focus:border-brand-border focus:outline-hidden focus:ring-2 focus:ring-ring"
                       placeholder={t("Enter value")}

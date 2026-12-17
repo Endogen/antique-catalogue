@@ -1,32 +1,18 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.db.catalogue_queries import image_count, matches_text, primary_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.item import Item
-from app.models.item_image import ItemImage
 from app.models.user import User
 from app.schemas.search import ItemSearchResponse
 
 router = APIRouter(prefix="/search", tags=["search"])
-
-
-def _primary_image_id_subquery():
-    return (
-        select(ItemImage.id)
-        .where(ItemImage.item_id == Item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-        .scalar_subquery()
-    )
-
-
-def _image_count_subquery():
-    return select(func.count(ItemImage.id)).where(ItemImage.item_id == Item.id).scalar_subquery()
 
 
 @router.get("/items", response_model=list[ItemSearchResponse])
@@ -44,15 +30,12 @@ def search_items(
             detail="Search term cannot be blank",
         )
 
-    pattern = f"%{term}%"
-    primary_image_id = _primary_image_id_subquery().label("primary_image_id")
-    image_count = _image_count_subquery().label("image_count")
     query = (
-        select(Item, Collection.name, primary_image_id, image_count)
+        select(Item, Collection.name, primary_image_id(), image_count())
         .join(Collection, Item.collection_id == Collection.id)
         .where(
             Collection.owner_id == current_user.id,
-            or_(Item.name.ilike(pattern), Item.notes.ilike(pattern)),
+            matches_text(term, Item.name, Item.notes),
         )
         .order_by(Item.created_at.desc(), Item.id.desc())
         .offset(offset)

@@ -268,6 +268,7 @@ origin so emailed links open the correct site.
 ### Items
 | Method | Path | Description |
 |--------|------|-------------|
+| GET | `/public/collections/{id}/items` | Search public items with optional `with_images=true` and `highlighted=true` filters before pagination |
 | GET | `/collections/{id}/items` | List items (search/filter/sort, `?include_drafts=true` or `?drafts_only=true`, `limit`/`offset`) |
 | POST | `/collections/{id}/items` | Create item |
 | GET | `/collections/{id}/items/{item_id}` | Get item |

@@ -788,3 +788,43 @@ test("simultaneous tabs cannot exceed the account's pending-photo allowance", as
     expect(count).toBe(20);
   } finally { await second.close(); }
 });
+
+test("public filters find matches beyond page one and distinguish no matches from empty", async ({ page }) => {
+  await account(page, "public-filters@example.com");
+  const collection = await create(page, "/collections", { name: "Public archive", is_public: true });
+  const path = `/collections/${collection.id}/items`;
+  await create(page, path, { name: "Oldest vase", is_highlight: true });
+  for (let n = 1; n <= 12; n++) await create(page, path, { name: `Ordinary bowl ${n}` });
+
+  await page.goto(`/explore/${collection.id}`);
+  await expect(page.getByText("Ordinary bowl 12", { exact: true })).toBeVisible();
+  await page.getByLabel("Spotlight", { exact: true }).check();
+  await expect(page.getByText("Oldest vase", { exact: true })).toBeVisible();
+  await expect(page.getByText("Load more items")).toHaveCount(0);
+  await page.getByLabel("With images").check();
+  await expect(page.getByText("No items match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText("Ordinary bowl 12", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox").fill("absent");
+  await expect(page.getByText("No items match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByText("Ordinary bowl 12", { exact: true })).toBeVisible();
+});
+
+test("a local timestamp filter finds an item saved as a UTC instant", async ({ page }) => {
+  await account(page, "timestamp-search@example.com");
+  const collection = await create(page, "/collections", { name: "Receipts" });
+  const field = await create(page, `/collections/${collection.id}/fields`, { name: "Paid", field_type: "timestamp" });
+  const local = "2026-03-16T14:35";
+  const instant = await page.evaluate(value => new Date(value).toISOString(), local);
+  await create(page, `/collections/${collection.id}/items`, { name: "Paid vase", metadata: { Paid: instant } });
+  await create(page, `/collections/${collection.id}/items`, { name: "Other vase" });
+  await page.goto(`/collections/${collection.id}`);
+  await expect(page.getByText("Other vase", { exact: true })).toBeVisible();
+  const panel = page.locator("#collection-filters");
+  await panel.locator("select").first().selectOption(String(field.id));
+  await panel.locator('input[type="datetime-local"]').fill(local);
+  await panel.getByRole("button", { name: "Add filter" }).click();
+  await expect(page.getByText("Other vase", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Paid vase", { exact: true })).toBeVisible();
+});

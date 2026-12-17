@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Engine, create_engine, event
@@ -15,6 +16,19 @@ def _get_connect_args(database_url: str) -> dict[str, Any]:
     return {}
 
 
+def timestamp_key(value: str | None) -> str | None:
+    """Compare instants in UTC and keep legacy local times distinguishable."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo:
+            parsed = parsed.astimezone(UTC)
+        return parsed.isoformat(timespec="microseconds")
+    except (ValueError, OverflowError):
+        return None
+
+
 def enable_sqlite_pragmas(engine: Engine) -> None:
     """Configure SQLite connections for safe concurrent use.
 
@@ -27,6 +41,7 @@ def enable_sqlite_pragmas(engine: Engine) -> None:
 
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
+        dbapi_connection.create_function("timestamp_key", 1, timestamp_key, deterministic=True)
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")

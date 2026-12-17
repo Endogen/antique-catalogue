@@ -4,16 +4,16 @@ import hmac
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.rate_limit import rate_limit
 from app.core.security import TokenError, create_admin_token, decode_token
 from app.core.settings import settings
+from app.db.catalogue_queries import image_count, matches_text, primary_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.item import Item
-from app.models.item_image import ItemImage
 from app.models.user import User
 from app.schemas.admin import (
     AdminCollectionListResponse,
@@ -40,20 +40,6 @@ from app.services.uploads import (
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 admin_login_rate_limit = rate_limit("admin:login", limit=5, window_seconds=60)
-
-
-def _primary_image_id_subquery():
-    return (
-        select(ItemImage.id)
-        .where(ItemImage.item_id == Item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-        .scalar_subquery()
-    )
-
-
-def _item_image_count_subquery():
-    return select(func.count(ItemImage.id)).where(ItemImage.item_id == Item.id).scalar_subquery()
 
 
 def _collection_count_by_owner_subquery():
@@ -229,11 +215,8 @@ def list_admin_collections(
         total_query = total_query.where(Collection.is_public.is_(True))
         collections_query = collections_query.where(Collection.is_public.is_(True))
     if search_term:
-        pattern = f"%{search_term}%"
-        search_clause = or_(
-            Collection.name.ilike(pattern),
-            Collection.description.ilike(pattern),
-            User.email.ilike(pattern),
+        search_clause = matches_text(
+            search_term, Collection.name, Collection.description, User.email
         )
         total_query = total_query.where(search_clause)
         collections_query = collections_query.where(search_clause)
@@ -302,8 +285,7 @@ def list_admin_users(
     )
 
     if search_term:
-        pattern = f"%{search_term}%"
-        search_clause = or_(User.email.ilike(pattern), User.username.ilike(pattern))
+        search_clause = matches_text(search_term, User.email, User.username)
         total_query = total_query.where(search_clause)
         users_query = users_query.where(search_clause)
 
@@ -376,14 +358,13 @@ def list_admin_items(
         .join(Collection, Item.collection_id == Collection.id)
         .join(User, Collection.owner_id == User.id)
     )
-    image_count = _item_image_count_subquery().label("image_count")
     items_query = (
         select(
             Item,
             Collection.name,
             Collection.owner_id,
             User.email,
-            image_count,
+            image_count(),
         )
         .join(Collection, Item.collection_id == Collection.id)
         .join(User, Collection.owner_id == User.id)
@@ -394,12 +375,8 @@ def list_admin_items(
         items_query = items_query.where(Item.collection_id == collection_id)
 
     if search_term:
-        pattern = f"%{search_term}%"
-        search_clause = or_(
-            Item.name.ilike(pattern),
-            Item.notes.ilike(pattern),
-            Collection.name.ilike(pattern),
-            User.email.ilike(pattern),
+        search_clause = matches_text(
+            search_term, Item.name, Item.notes, Collection.name, User.email
         )
         total_query = total_query.where(search_clause)
         items_query = items_query.where(search_clause)
@@ -505,9 +482,8 @@ def list_featured_items(
     if not collection_id:
         return []
 
-    primary_image_id = _primary_image_id_subquery().label("primary_image_id")
     rows = db.execute(
-        select(Item, primary_image_id)
+        select(Item, primary_image_id())
         .where(
             Item.collection_id == collection_id,
             Item.is_draft.is_(False),

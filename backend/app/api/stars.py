@@ -5,11 +5,11 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.db.catalogue_queries import image_count, matches_text, primary_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.collection_star import CollectionStar
 from app.models.item import Item
-from app.models.item_image import ItemImage
 from app.models.item_star import ItemStar
 from app.models.user import User
 from app.schemas.stars import (
@@ -70,20 +70,6 @@ def _get_item_for_star_or_404(db: Session, collection_id: int, item_id: int, use
     return item
 
 
-def _item_primary_image_subquery():
-    return (
-        select(ItemImage.id)
-        .where(ItemImage.item_id == Item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-        .scalar_subquery()
-    )
-
-
-def _item_image_count_subquery():
-    return select(func.count(ItemImage.id)).where(ItemImage.item_id == Item.id).scalar_subquery()
-
-
 @router.get("/collections", response_model=list[StarredCollectionResponse])
 def list_starred_collections(
     q: str | None = Query(None, description="Search by collection name or description"),
@@ -122,10 +108,7 @@ def list_starred_collections(
 
     term = q.strip() if q else ""
     if term:
-        pattern = f"%{term}%"
-        query = query.where(
-            or_(Collection.name.ilike(pattern), Collection.description.ilike(pattern))
-        )
+        query = query.where(matches_text(term, Collection.name, Collection.description))
 
     rows = db.execute(
         query.order_by(CollectionStar.created_at.desc(), CollectionStar.id.desc())
@@ -165,8 +148,6 @@ def list_starred_items(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[StarredItemResponse]:
-    primary_image_id = _item_primary_image_subquery().label("primary_image_id")
-    image_count = _item_image_count_subquery().label("image_count")
     star_counts = (
         select(ItemStar.item_id, func.count(ItemStar.id).label("star_count"))
         .group_by(ItemStar.item_id)
@@ -179,8 +160,8 @@ def list_starred_items(
             Item,
             Collection.name,
             Collection.owner_id,
-            primary_image_id,
-            image_count,
+            primary_image_id(),
+            image_count(),
             func.coalesce(star_counts.c.star_count, 0),
         )
         .join(Item, ItemStar.item_id == Item.id)
@@ -197,14 +178,7 @@ def list_starred_items(
 
     term = q.strip() if q else ""
     if term:
-        pattern = f"%{term}%"
-        query = query.where(
-            or_(
-                Item.name.ilike(pattern),
-                Item.notes.ilike(pattern),
-                Collection.name.ilike(pattern),
-            )
-        )
+        query = query.where(matches_text(term, Item.name, Item.notes, Collection.name))
 
     rows = db.execute(
         query.order_by(ItemStar.created_at.desc(), ItemStar.id.desc()).offset(offset).limit(limit)

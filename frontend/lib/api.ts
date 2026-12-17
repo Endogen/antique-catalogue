@@ -211,6 +211,8 @@ export type ItemListOptions = {
   filters?: string[];
   includeDrafts?: boolean;
   draftsOnly?: boolean;
+  withImages?: boolean;
+  highlighted?: boolean;
 };
 
 export type ItemSearchResponse = {
@@ -542,6 +544,8 @@ const buildItemListQuery = (options?: ItemListOptions) => {
       .filter(Boolean)
       .forEach((filter) => params.append("filter", filter));
   }
+  if (options.withImages) params.set("with_images", "true");
+  if (options.highlighted) params.set("highlighted", "true");
   if (options.draftsOnly) {
     params.set("drafts_only", "true");
   }
