@@ -97,3 +97,30 @@ def test_sort_field_may_contain_a_colon(app_with_db, db_session_factory):
         assert [row["name"] for row in response.json()] == ["1", "2"]
 
     run_flow(app_with_db, db_session_factory, flow)
+
+
+def test_typed_filters_match_owner_and_public_views(app_with_db, db_session_factory):
+    async def flow(c, h, uid):
+        cid = await _create_collection(c, h, is_public=True)
+        for name, kind in [
+            ("Maker", "text"),
+            ("Paid", "date"),
+            ("Cost", "number"),
+            ("Sold", "checkbox"),
+        ]:
+            await _create_field(c, h, cid, {"name": name, "field_type": kind})
+        metadata = {"Maker": "A=B", "Paid": "2024-02-29", "Sold": False, "Cost": 1.5}
+        await _create_item(c, h, cid, {"name": "Plate", "metadata": metadata})
+        await _create_item(c, h, cid, {"name": "Bowl", "metadata": {"Sold": True}})
+        for prefix in ("", "/public"):
+            path = f"{prefix}/collections/{cid}/items"
+            filters = ["Maker=A=B", "Sold=0", "Cost=1.5", "Paid=2024-02-29"]
+            result = await c.get(path, headers=h, params={"filter": filters})
+            assert [row["name"] for row in result.json()] == ["Plate"]
+            result = await c.get(path, headers=h, params={"filter": "Sold=true"})
+            assert [row["name"] for row in result.json()] == ["Bowl"]
+            for invalid in ("Sold=maybe", "Paid=2025-02-29", "Maker=", "Cost=abc"):
+                result = await c.get(path, headers=h, params={"filter": invalid})
+                assert result.status_code == 422
+
+    run_flow(app_with_db, db_session_factory, flow)

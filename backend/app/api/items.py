@@ -13,7 +13,6 @@ from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.field_definition import FieldDefinition
 from app.models.item import Item
-from app.models.item_image import ItemImage
 from app.models.item_star import ItemStar
 from app.models.user import User
 from app.schemas.items import ItemCreateRequest, ItemResponse, ItemUpdateRequest, OwnerItemResponse
@@ -114,13 +113,6 @@ def _metadata_expr(field_name: str) -> object:
     return func.json_extract(Item.metadata_, _metadata_path(field_name))
 
 
-def _parse_search_term(value: str | None) -> str | None:
-    if value is None:
-        return None
-    trimmed = value.strip()
-    return trimmed or None
-
-
 def _number_filter(value: str) -> int | float:
     try:
         if any(marker in value for marker in (".", "e", "E")):
@@ -145,6 +137,32 @@ def _select_filter(field: FieldDefinition, value: str) -> str:
     return value
 
 
+def _date_filter(value: str) -> str:
+    try:
+        date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(422, "Filter value must be a date (YYYY-MM-DD)") from exc
+    return value
+
+
+def _timestamp_filter(value: str) -> datetime:
+    try:
+        if "T" not in value and " " not in value:
+            raise ValueError
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(422, "Filter value must be a timestamp (ISO 8601)") from exc
+
+
+def _checkbox_filter(value: str) -> bool:
+    lowered = value.lower()
+    if lowered in {"true", "1"}:
+        return True
+    if lowered in {"false", "0"}:
+        return False
+    raise HTTPException(422, "Filter value must be true or false")
+
+
 def _parse_filter_value(field: FieldDefinition, raw_value: str) -> object:
     value = raw_value.strip()
     if not value:
@@ -154,35 +172,14 @@ def _parse_filter_value(field: FieldDefinition, raw_value: str) -> object:
     if field.field_type == "select":
         return _select_filter(field, value)
     if field.field_type == "date":
-        try:
-            date.fromisoformat(value)
-        except ValueError as exc:
-            raise HTTPException(422, "Filter value must be a date (YYYY-MM-DD)") from exc
-        return value
+        return _date_filter(value)
     if field.field_type == "timestamp":
-        try:
-            if "T" not in value and " " not in value:
-                raise ValueError
-            return datetime.fromisoformat(value)
-        except ValueError as exc:
-            raise HTTPException(422, "Filter value must be a timestamp (ISO 8601)") from exc
+        return _timestamp_filter(value)
     if field.field_type == "number":
         return _number_filter(value)
     if field.field_type == "checkbox":
-        lowered = value.lower()
-        if lowered in {"true", "1"}:
-            return True
-        if lowered in {"false", "0"}:
-            return False
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Filter value must be true or false",
-        )
-
-    raise HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail=f"Unsupported field type '{field.field_type}'",
-    )
+        return _checkbox_filter(value)
+    raise HTTPException(422, f"Unsupported field type '{field.field_type}'")
 
 
 def _apply_item_filters(
@@ -224,65 +221,41 @@ def _apply_item_filters(
     return query
 
 
-def _apply_item_sort(
-    query,
+METADATA_PREFIXES = ("metadata:", "metadata.")
+
+
+def _sort_expression(key: str, fields: dict[str, FieldDefinition]):
+    if key == "name":
+        return Item.name
+    if key == "created_at":
+        return Item.created_at
+    if not key.startswith(METADATA_PREFIXES):
+        raise HTTPException(422, "Sort must be 'name', 'created_at', or 'metadata:<field>'")
+    name = key[len("metadata:") :].strip()
+    if not name:
+        raise HTTPException(422, "Metadata sort field cannot be blank")
+    field = fields.get(name)
+    if not field:
+        raise HTTPException(422, f"Unknown metadata field '{name}'")
+    expr = _metadata_expr(name)
+    return func.timestamp_key(expr) if field.field_type == "timestamp" else expr
+
+
+def _item_query(
+    collection_id: int,
+    search: str | None,
     sort: str | None,
-    field_by_name: dict[str, FieldDefinition] | None,
+    filters: list[str] | None,
+    fields: dict[str, FieldDefinition],
 ):
-    if sort is None:
-        return query.order_by(Item.created_at.desc(), Item.id.desc())
-
-    sort_value = sort.strip()
-    if not sort_value:
-        return query.order_by(Item.created_at.desc(), Item.id.desc())
-
-    descending = sort_value.startswith("-")
-    sort_key = sort_value[1:] if descending else sort_value
-
-    if sort_key in {"name", "created_at"}:
-        sort_expr = Item.name if sort_key == "name" else Item.created_at
-    elif sort_key.startswith("metadata:") or sort_key.startswith("metadata."):
-        if field_by_name is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Metadata sorting requires field definitions",
-            )
-        field_name = sort_key[len("metadata:"):].strip()
-        if not field_name:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Metadata sort field cannot be blank",
-            )
-        field = field_by_name.get(field_name)
-        if not field:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"Unknown metadata field '{field_name}'",
-            )
-        sort_expr = _metadata_expr(field.name)
-        if field.field_type == "timestamp":
-            sort_expr = func.timestamp_key(sort_expr)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Sort must be 'name', 'created_at', or 'metadata:<field>'",
-        )
-
-    if descending:
-        sort_expr = sort_expr.desc()
-    else:
-        sort_expr = sort_expr.asc()
-    return query.order_by(sort_expr, Item.id.desc())
-
-
-def _sort_requires_field_definitions(sort: str | None) -> bool:
-    if not sort:
-        return False
-    sort_value = sort.strip()
-    if not sort_value:
-        return False
-    sort_key = sort_value[1:] if sort_value.startswith("-") else sort_value
-    return sort_key.startswith("metadata:") or sort_key.startswith("metadata.")
+    query = select(Item, *_item_stats()).where(Item.collection_id == collection_id)
+    if term := (search or "").strip():
+        query = query.where(matches_text(term, Item.name, Item.notes))
+    if filters:
+        query = _apply_item_filters(query, filters, fields)
+    order = (sort or "").strip() or "-created_at"
+    expr = _sort_expression(order.removeprefix("-"), fields)
+    return query.order_by(expr.desc() if order.startswith("-") else expr.asc(), Item.id.desc())
 
 
 def _validate_metadata_or_422(
@@ -298,12 +271,37 @@ def _validate_metadata_or_422(
         ) from exc
 
 
-def _item_star_count_subquery():
-    return select(func.count(ItemStar.id)).where(ItemStar.item_id == Item.id).scalar_subquery()
+def _item_stats():
+    stars = select(func.count(ItemStar.id)).where(ItemStar.item_id == Item.id).scalar_subquery()
+    return primary_image_id(), image_count(), stars.label("star_count")
 
 
-def _item_star_count(item_id: int):
-    return select(func.count(ItemStar.id)).where(ItemStar.item_id == item_id)
+def _item_response(
+    item: Item,
+    image_id: int | None,
+    count: int,
+    stars: int,
+    username: str | None,
+    public_fields: set[str] | None = None,
+) -> ItemResponse:
+    # Filter a response copy so viewing public metadata never dirties the stored row.
+    if public_fields is None:
+        result = OwnerItemResponse.model_validate(item)
+    else:
+        result = ItemResponse.model_validate(item)
+        result.metadata = _filter_public_metadata(result.metadata, public_fields)
+    result.primary_image_id = image_id
+    result.image_count = count
+    result.star_count = stars
+    result.owner_username = username
+    return result
+
+
+def _item_detail(
+    db: Session, item: Item, username: str | None, public_fields: set[str] | None = None
+) -> ItemResponse:
+    stats = db.execute(select(*_item_stats()).select_from(Item).where(Item.id == item.id)).one()
+    return _item_response(item, *stats, username, public_fields)
 
 
 def _filter_public_metadata(
@@ -345,39 +343,18 @@ def list_items(
     db: Session = Depends(get_db),
 ) -> list[ItemResponse]:
     _get_collection_or_404(db, collection_id, current_user.id)
-    filters = filters or []
-    search_term = _parse_search_term(search)
-
-    field_by_name: dict[str, FieldDefinition] | None = None
-    if filters or _sort_requires_field_definitions(sort):
-        field_definitions = _get_field_definitions(db, collection_id)
-        field_by_name = {field.name: field for field in field_definitions}
-
-    star_count = _item_star_count_subquery().label("star_count")
-    query = select(Item, primary_image_id(), image_count(), star_count).where(
-        Item.collection_id == collection_id
-    )
+    fields = {}
+    if filters or (sort or "").strip().removeprefix("-").startswith(METADATA_PREFIXES):
+        fields = {field.name: field for field in _get_field_definitions(db, collection_id)}
+    query = _item_query(collection_id, search, sort, filters, fields)
     if drafts_only:
         query = query.where(Item.is_draft.is_(True))
     elif not include_drafts:
         query = query.where(Item.is_draft.is_(False))
-    if search_term:
-        query = query.where(matches_text(search_term, Item.name, Item.notes))
-    if filters:
-        query = _apply_item_filters(query, filters, field_by_name or {})
-
-    query = _apply_item_sort(query, sort, field_by_name)
-    query = query.offset(offset).limit(limit)
-
-    rows = db.execute(query).all()
-    items: list[Item] = []
-    for item, image_id, count, stars in rows:
-        setattr(item, "primary_image_id", image_id)
-        setattr(item, "image_count", count)
-        setattr(item, "star_count", stars)
-        setattr(item, "owner_username", current_user.username)
-        items.append(item)
-    return items
+    return [
+        _item_response(*row, current_user.username)
+        for row in db.execute(query.offset(offset).limit(limit))
+    ]
 
 
 @router.post("", response_model=OwnerItemResponse, status_code=status.HTTP_201_CREATED)
@@ -417,11 +394,7 @@ def create_item(
     )
     db.commit()
     db.refresh(item)
-    setattr(item, "primary_image_id", None)
-    setattr(item, "image_count", 0)
-    setattr(item, "star_count", 0)
-    setattr(item, "owner_username", current_user.username)
-    return item
+    return _item_response(item, None, 0, 0, current_user.username)
 
 
 @router.get("/{item_id}", response_model=OwnerItemResponse)
@@ -432,21 +405,7 @@ def get_item(
     db: Session = Depends(get_db),
 ) -> ItemResponse:
     item = _get_item_or_404(db, collection_id, item_id, current_user.id)
-    image_id = db.execute(
-        select(ItemImage.id)
-        .where(ItemImage.item_id == item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-    ).scalar_one_or_none()
-    image_count = db.execute(
-        select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
-    ).scalar_one()
-    star_count = db.execute(_item_star_count(item.id)).scalar_one()
-    setattr(item, "primary_image_id", image_id)
-    setattr(item, "image_count", image_count)
-    setattr(item, "star_count", star_count)
-    setattr(item, "owner_username", current_user.username)
-    return item
+    return _item_detail(db, item, current_user.username)
 
 
 @router.patch("/{item_id}", response_model=OwnerItemResponse)
@@ -543,21 +502,7 @@ def update_item(
             detail="Could not move item photos. The item has not been moved. Please retry.",
         ) from exc
     db.refresh(item)
-    image_id = db.execute(
-        select(ItemImage.id)
-        .where(ItemImage.item_id == item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-    ).scalar_one_or_none()
-    image_count = db.execute(
-        select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
-    ).scalar_one()
-    star_count = db.execute(_item_star_count(item.id)).scalar_one()
-    setattr(item, "primary_image_id", image_id)
-    setattr(item, "image_count", image_count)
-    setattr(item, "star_count", star_count)
-    setattr(item, "owner_username", current_user.username)
-    return item
+    return _item_detail(db, item, current_user.username)
 
 
 @router.delete("/{item_id}", response_model=MessageResponse)
@@ -610,45 +555,24 @@ def list_public_items(
     db: Session = Depends(get_db),
 ) -> list[ItemResponse]:
     collection = _get_public_collection_or_404(db, collection_id)
-    filters = filters or []
-    search_term = _parse_search_term(search)
-    owner_username = db.execute(
-        select(User.username).where(User.id == collection.owner_id)
-    ).scalar_one_or_none()
-
-    field_definitions = _get_field_definitions(db, collection_id)
-    public_fields = {field.name for field in field_definitions if not field.is_private}
-    field_by_name: dict[str, FieldDefinition] | None = None
-    if filters or _sort_requires_field_definitions(sort):
-        field_by_name = {field.name: field for field in field_definitions if not field.is_private}
-
-    star_count = _item_star_count_subquery().label("star_count")
-    query = select(Item, primary_image_id(), image_count(), star_count).where(
-        Item.collection_id == collection_id,
-        Item.is_draft.is_(False),
+    username = db.scalar(select(User.username).where(User.id == collection.owner_id))
+    fields = {
+        field.name: field
+        for field in _get_field_definitions(db, collection_id)
+        if not field.is_private
+    }
+    public_fields = set(fields)
+    query = _item_query(collection_id, search, sort, filters, fields).where(
+        Item.is_draft.is_(False)
     )
     if with_images:
         query = query.where(Item.images.any())
     if highlighted:
         query = query.where(Item.is_highlight.is_(True))
-    if search_term:
-        query = query.where(matches_text(search_term, Item.name, Item.notes))
-    if filters:
-        query = _apply_item_filters(query, filters, field_by_name or {})
-
-    query = _apply_item_sort(query, sort, field_by_name)
-    query = query.offset(offset).limit(limit)
-
-    rows = db.execute(query).all()
-    items: list[Item] = []
-    for item, image_id, count, stars in rows:
-        setattr(item, "primary_image_id", image_id)
-        setattr(item, "image_count", count)
-        setattr(item, "star_count", stars)
-        setattr(item, "owner_username", owner_username)
-        item.metadata_ = _filter_public_metadata(item.metadata_, public_fields)
-        items.append(item)
-    return items
+    return [
+        _item_response(*row, username, public_fields)
+        for row in db.execute(query.offset(offset).limit(limit))
+    ]
 
 
 @public_router.get("/{item_id}", response_model=ItemResponse)
@@ -665,22 +589,7 @@ def get_public_item(
     ).scalar_one_or_none()
     field_definitions = _get_field_definitions(db, collection_id)
     public_fields = {field.name for field in field_definitions if not field.is_private}
-    image_id = db.execute(
-        select(ItemImage.id)
-        .where(ItemImage.item_id == item.id)
-        .order_by(ItemImage.position.asc(), ItemImage.id.asc())
-        .limit(1)
-    ).scalar_one_or_none()
-    image_count = db.execute(
-        select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
-    ).scalar_one()
-    star_count = db.execute(_item_star_count(item.id)).scalar_one()
-    setattr(item, "primary_image_id", image_id)
-    setattr(item, "image_count", image_count)
-    setattr(item, "star_count", star_count)
-    setattr(item, "owner_username", owner_username)
-    item.metadata_ = _filter_public_metadata(item.metadata_, public_fields)
-    return item
+    return _item_detail(db, item, owner_username, public_fields)
 
 
 @router.get("/{item_id}/move-preview")
