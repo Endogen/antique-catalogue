@@ -3,6 +3,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 
@@ -22,7 +23,7 @@ def test_migrations_preserve_legacy_values_and_match_models(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
 
     alembic("upgrade", "0015_add_activity_context")
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         db.execute(
             "INSERT INTO users (id,email,username,password_hash,is_active,is_verified) "
             "VALUES (1,'test@example.com','test','unused',1,1)"
@@ -41,14 +42,36 @@ def test_migrations_preserve_legacy_values_and_match_models(tmp_path):
             "VALUES (1,'Vase',?,0,0,0)",
             [json.dumps({"Maker": "Meissen", "Lost field": "Private history"})],
         )
+        db.execute("INSERT INTO item_images (item_id,filename) VALUES (1,'vase.jpg')")
+    alembic("upgrade", "0018_preserve_nonfinite_metadata")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "INSERT INTO upload_sessions (id,owner_id,target,filename,size,received,data) "
+            "VALUES ('pending',1,?,'old.jpg',4,0,X'')",
+            [json.dumps({"mode": "item", "item_id": 2})],
+        )
     alembic("upgrade", "head")
     alembic("check")
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         metadata, preserved = db.execute("SELECT metadata,preserved_metadata FROM items").fetchone()
         assert json.loads(metadata) == {"Maker": "Meissen"}
         assert json.loads(preserved)[0]["value"] == "Private history"
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute("SELECT item_id,filename FROM item_images").fetchall() == [
+            (1, "vase.jpg")
+        ]
+        assert db.execute("SELECT id FROM upload_sessions").fetchall() == [("pending",)]
+        for table in ("users", "collections", "items", "item_images"):
+            # Copy the original row back without its ID, then roll back this probe.
+            db.execute(f"CREATE TEMP TABLE saved AS SELECT * FROM {table}")
+            db.execute("UPDATE saved SET id=NULL")
+            db.execute(f"DELETE FROM {table}")
+            new_id = db.execute(f"INSERT INTO {table} SELECT * FROM saved").lastrowid
+            assert new_id > (2 if table == "items" else 1)
+            db.rollback()
+            db.execute("DROP TABLE saved")
     alembic("downgrade", "0015_add_activity_context")
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         assert json.loads(db.execute("SELECT metadata FROM items").fetchone()[0]) == {
             "Maker": "Meissen",
             "Lost field": "Private history",
@@ -72,7 +95,7 @@ def test_migration_preserves_nonfinite_values_privately(tmp_path):
         )
 
     upgrade("0017_collection_transfers")
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         db.execute(
             "INSERT INTO users (id,email,username,password_hash,is_active,is_verified) "
             "VALUES (1,'test@example.com','test','unused',1,1)"
@@ -99,7 +122,7 @@ def test_migration_preserves_nonfinite_values_privately(tmp_path):
                 ],
             )
     upgrade("head")
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         rows = db.execute("SELECT metadata,preserved_metadata FROM items ORDER BY id").fetchall()
         for (metadata, preserved), text in zip(rows, ("inf", "-inf", "nan"), strict=True):
             assert json.loads(metadata) == {"Finite": 9.5}
@@ -111,7 +134,7 @@ def test_migration_preserves_nonfinite_values_privately(tmp_path):
                 "reason": "Non-finite number preserved as text",
             }
     upgrade("head")
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         assert (
             db.execute("SELECT metadata,preserved_metadata FROM items ORDER BY id").fetchall()
             == rows

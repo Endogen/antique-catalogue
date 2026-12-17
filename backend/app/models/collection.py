@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 class Collection(Base):
     __tablename__ = "collections"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(

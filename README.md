@@ -81,7 +81,7 @@ two host ports above are published, and both bind to loopback.
 ### Backend
 - **FastAPI** — Modern Python web framework
 - **SQLAlchemy** — ORM with type-annotated models
-- **Alembic** — Database migrations (17 migrations)
+- **Alembic** — Database migrations
 - **Pillow** — Image processing (resize, EXIF transpose, JPEG optimization)
 - **SQLite** — Database (easily swappable to PostgreSQL)
 - **Pydantic v2** — Request/response validation
@@ -535,7 +535,12 @@ storage eviction can remove unsent local photos. Closing the app pauses transfer
 this is resume-on-reopen, not an upload service that runs while the browser is shut.
 Avatar uploads and ZIP restore uploads are separate from the photo queue.
 
-Apply migration **0017_collection_transfers** before starting the updated backend.
+Run `alembic upgrade head` before starting the updated backend. Migration 0019
+rebuilds the SQLite users, collections, items and image tables so deleted IDs
+stay retired. Back up the database first and allow space for the table copies.
+The migration preserves existing IDs and reserves deleted targets recorded in
+upload sessions and activity history. It cannot identify deleted targets that
+exist only in an offline browser queue.
 Docker Compose applies migrations automatically. If a reverse proxy handles API
 requests directly, allow a 260MB request body and sufficient processing time for
 archive validation; the Next.js proxy is configured for this limit.

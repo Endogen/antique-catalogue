@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 class ItemImage(Base):
     __tablename__ = "item_images"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     item_id: Mapped[int] = mapped_column(

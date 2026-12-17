@@ -261,3 +261,36 @@ def test_disconnect_during_chunk_keeps_last_receipt(app_with_db, db_session_fact
         assert (await c.post(endpoint + "/complete", headers=h)).status_code == 200
 
     run_flow(app_with_db, db_session_factory, flow)
+
+
+@pytest.mark.parametrize("mode", ["item", "capture-new"])
+def test_resuming_after_deletion_never_attaches_to_replacement(
+    app_with_db, db_session_factory, mode
+):
+    async def flow(c, h, uid):
+        cid = await _create_collection(c, h)
+        target = {"mode": mode}
+        path = f"/collections/{cid}"
+        if mode == "item":
+            item = await _create_item(c, h, cid, {"name": "Original"})
+            target["item_id"] = item["id"]
+            path += f"/items/{item['id']}"
+        else:
+            target["collection_id"] = cid
+        photo = _image_payload()
+        request = {"id": str(uuid4()), "filename": "old.png", "size": len(photo), "target": target}
+        assert (await c.post("/uploads", headers=h, json=request)).status_code == 200
+        endpoint = f"/uploads/{request['id']}"
+        assert (await c.put(endpoint + "?offset=0", headers=h, content=photo)).status_code == 200
+        assert (await c.delete(path, headers=h)).status_code == 200
+        if mode == "item":
+            await _create_item(c, h, cid, {"name": "Replacement"})
+        else:
+            cid = await _create_collection(c, h, name="Replacement")
+
+        result = await c.post(endpoint + "/complete", headers=h)
+        assert result.status_code == 404, result.text
+        items = await c.get(f"/collections/{cid}/items?include_drafts=true", headers=h)
+        assert [row["image_count"] for row in items.json()] == ([0] if mode == "item" else [])
+
+    run_flow(app_with_db, db_session_factory, flow)

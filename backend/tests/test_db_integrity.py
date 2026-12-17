@@ -108,3 +108,12 @@ def test_deleting_user_cascades_to_all_owned_rows(db_session_factory) -> None:
         )
     finally:
         session.close()
+
+
+def test_deleted_account_and_photo_references_stay_retired(db_session_factory):
+    with db_session_factory() as session:
+        old = _seed_user_with_collection(session)
+        session.delete(session.get(User, old[0]))
+        session.commit()
+        new = _seed_user_with_collection(session)
+        assert all(after > before for before, after in zip(old, new, strict=True))
