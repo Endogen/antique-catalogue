@@ -135,7 +135,7 @@ export default function ItemDetailPage() {
   );
 
   const queryClient = useQueryClient();
-  const itemKey = queryKeys.items.detail(Number(itemId));
+  const itemKey = React.useMemo(() => queryKeys.items.detail(Number(itemId)), [itemId]);
 
   const collectionQuery = useQuery({
     queryKey: queryKeys.collections.detail(Number(collectionId)),
@@ -311,11 +311,8 @@ export default function ItemDetailPage() {
   }, [isEditing]);
 
   React.useEffect(() => {
-    if (itemState.status !== "ready" || !itemState.data) {
-      return;
-    }
-    setDestinationCollectionId(String(itemState.data.collection_id));
-  }, [itemState.data, itemState.status]);
+    if (!isEditing) setDestinationCollectionId(String(collectionId ?? ""));
+  }, [isEditing, collectionId]);
 
   const handleRefresh = () => {
     void loadCollection();

@@ -828,3 +828,18 @@ test("a local timestamp filter finds an item saved as a UTC instant", async ({ p
   await expect(page.getByText("Other vase", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Paid vase", { exact: true })).toBeVisible();
 });
+
+test("cancelling an item move clears the destination on the next edit", async ({ page }) => {
+  await account(page, "cancel-move@example.com");
+  const source = await create(page, "/collections", { name: "Home" });
+  const target = await create(page, "/collections", { name: "Elsewhere" });
+  const item = await create(page, `/collections/${source.id}/items`, { name: "Plate" });
+  await page.goto(`/collections/${source.id}/items/${item.id}`);
+  const edit = page.getByRole("button", { name: "Edit item", exact: true });
+  const destination = page.locator("#destination-collection");
+  await edit.click();
+  await destination.selectOption(String(target.id));
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await edit.click();
+  await expect(destination).toHaveValue(String(source.id));
+});
