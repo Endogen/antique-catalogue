@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { leaveForHomepage } from "@/components/auth-guard";
 import { useAuth } from "@/components/auth-provider";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
@@ -318,9 +319,7 @@ export const AppShell = ({ children }: AppShellProps) => {
       return;
     }
     setIsLoggingOut(true);
-    if (typeof window !== "undefined") {
-      window.sessionStorage.setItem("antique_logout_redirect", "home");
-    }
+    leaveForHomepage();
     try {
       await logout();
     } finally {

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.fields import (
@@ -9,6 +7,7 @@ from app.schemas.fields import (
     FieldDefinitionReorderRequest,
     FieldDefinitionUpdateRequest,
 )
+from app.schemas.types import UtcDatetime
 
 
 def _normalize_template_name(value: str) -> str:
@@ -100,8 +99,8 @@ class SchemaTemplateFieldResponse(BaseModel):
     is_private: bool
     options: dict[str, object] | None
     position: int
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class SchemaTemplateSummaryResponse(BaseModel):
@@ -110,8 +109,8 @@ class SchemaTemplateSummaryResponse(BaseModel):
     id: int
     name: str
     field_count: int = 0
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class SchemaTemplateResponse(BaseModel):
@@ -121,5 +120,5 @@ class SchemaTemplateResponse(BaseModel):
     name: str
     field_count: int = 0
     fields: list[SchemaTemplateFieldResponse] = Field(default_factory=list)
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime

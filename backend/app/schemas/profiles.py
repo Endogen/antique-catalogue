@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.types import UtcDatetime
 from app.services.usernames import normalize_username
 
 
@@ -23,7 +22,7 @@ class PublicProfileResponse(BaseModel):
     id: int
     username: str
     has_avatar: bool
-    created_at: datetime
+    created_at: UtcDatetime
     public_collection_count: int
     public_item_count: int
     earned_star_count: int

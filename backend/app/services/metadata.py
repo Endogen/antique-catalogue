@@ -74,11 +74,10 @@ def validate_metadata(
                 continue
             trimmed = value.strip()
             try:
-                date.fromisoformat(trimmed)
+                # Also accepts 20240131 or 2024-W05-3; store one comparable form.
+                normalized[field.name] = date.fromisoformat(trimmed).isoformat()
             except ValueError:
                 errors.append({"field": field.name, "message": "Value must be a date (YYYY-MM-DD)"})
-                continue
-            normalized[field.name] = trimmed
             continue
 
         if field.field_type == "timestamp":

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel
+
+from app.schemas.types import UtcDatetime
 
 
 class StarStatusResponse(BaseModel):
@@ -17,10 +17,10 @@ class StarredCollectionResponse(BaseModel):
     is_public: bool
     item_count: int
     star_count: int
-    starred_at: datetime
+    starred_at: UtcDatetime
     target_path: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class StarredItemResponse(BaseModel):
@@ -33,7 +33,7 @@ class StarredItemResponse(BaseModel):
     image_count: int
     star_count: int
     is_highlight: bool
-    starred_at: datetime
+    starred_at: UtcDatetime
     target_path: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.types import UtcDatetime
 
 
 def _normalize_email(value: str) -> str:
@@ -102,5 +102,5 @@ class UserResponse(BaseModel):
     username: str
     is_active: bool
     is_verified: bool
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime

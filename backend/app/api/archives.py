@@ -14,11 +14,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from app.api.deps import get_current_user
 from app.api.speed_capture import _get_own_collection_or_404
+from app.core.settings import settings
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.field_definition import FieldDefinition
@@ -29,7 +31,9 @@ from app.models.user import User
 from app.schemas.fields import FieldDefinitionCreateRequest
 from app.services.activity import log_activity
 from app.services.image_processing import (
+    VARIANT_NAMES,
     ImageProcessingError,
+    build_variant_filename,
     generate_image_variants,
     save_image_variants,
     validate_image,
@@ -274,6 +278,21 @@ def preview(file: UploadFile = File(...), user: User = Depends(get_current_user)
         file.file.close()
 
 
+def _photos(archive: Archive):
+    return (photo for item in archive.items for photo in item.photos)
+
+
+def _finished_restore(db: Session, request_id: UUID, user_id: int, digest: str):
+    existing = db.get(ArchiveRestore, str(request_id))
+    if not existing:
+        return None
+    if existing.owner_id != user_id or existing.digest != digest:
+        raise HTTPException(409, "Restore identifier already used")
+    if existing.collection_id is None:
+        raise HTTPException(410, "The restored collection has since been deleted.")
+    return {"collection_id": existing.collection_id}
+
+
 @router.post("/archives/restore")
 def restore(
     file: UploadFile = File(...),
@@ -284,23 +303,37 @@ def restore(
     db: Session = Depends(get_db),
 ):
     output: Path | None = None
+    staging: Path | None = None
     try:
         archive, actual_digest = inspect(file)
         if digest != actual_digest or not name.strip():
             raise HTTPException(409, "Archive changed since preview. Preview it again.")
         if len(name.strip()) > 200 and name.strip() != archive.collection.name:
             raise HTTPException(422, "New collection names must be at most 200 characters.")
+        user_id = user.id
+        if restored := _finished_restore(db, request_id, user_id, digest):
+            return restored
+        # Resizing many photos takes minutes. Do it before the first write, which
+        # takes SQLite's only write lock and blocks every other request.
+        settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=settings.uploads_dir))
+        with ZipFile(file.file) as zipfile:
+            for number, photo in enumerate(_photos(archive)):
+                original = zipfile.read(photo.path)
+                variants = generate_image_variants(original).as_dict()
+                # Keep the stored original byte-for-byte; only rebuild display variants.
+                variants["original"] = original
+                save_image_variants(variants, staging, number)
         # A write reserves the key before restoring, serializing retries across workers.
-        existing = db.get(ArchiveRestore, str(request_id))
-        if existing:
-            if existing.owner_id != user.id or existing.digest != digest:
-                raise HTTPException(409, "Restore identifier already used")
-            if existing.collection_id is None:
-                raise HTTPException(410, "The restored collection has since been deleted.")
-            return {"collection_id": existing.collection_id}
-        receipt = ArchiveRestore(id=str(request_id), owner_id=user.id, digest=digest)
+        receipt = ArchiveRestore(id=str(request_id), owner_id=user_id, digest=digest)
         db.add(receipt)
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            if restored := _finished_restore(db, request_id, user_id, digest):
+                return restored
+            raise
         collection = Collection(
             owner_id=user.id,
             name=name.strip(),
@@ -318,46 +351,46 @@ def restore(
                     collection_id=collection.id, position=position, **field.model_dump()
                 )
             )
-        with ZipFile(file.file) as zipfile:
-            for source in archive.items:
-                item = Item(
-                    collection_id=collection.id,
-                    name=source.name,
-                    notes=source.notes,
-                    metadata_=source.metadata,
-                    preserved_metadata=source.preserved_metadata,
-                    is_draft=source.is_draft,
-                    is_highlight=source.is_highlight,
-                    created_at=source.created_at,
-                    updated_at=source.updated_at,
-                )
-                known = {field.name for field in archive.fields}
-                orphaned = {
-                    key: value for key, value in (item.metadata_ or {}).items() if key not in known
+        number = 0
+        for source in archive.items:
+            item = Item(
+                collection_id=collection.id,
+                name=source.name,
+                notes=source.notes,
+                metadata_=source.metadata,
+                preserved_metadata=source.preserved_metadata,
+                is_draft=source.is_draft,
+                is_highlight=source.is_highlight,
+                created_at=source.created_at,
+                updated_at=source.updated_at,
+            )
+            known = {field.name for field in archive.fields}
+            orphaned = {
+                key: value for key, value in (item.metadata_ or {}).items() if key not in known
+            }
+            if orphaned:
+                preserve_values(item, orphaned, "Unassigned archive field")
+                item.metadata_ = {
+                    key: value for key, value in item.metadata_.items() if key in known
                 }
-                if orphaned:
-                    preserve_values(item, orphaned, "Unassigned archive field")
-                    item.metadata_ = {
-                        key: value for key, value in item.metadata_.items() if key in known
-                    }
-                db.add(item)
+            db.add(item)
+            db.flush()
+            for position, photo in enumerate(source.photos):
+                image = ItemImage(
+                    item_id=item.id,
+                    filename=photo.filename,
+                    position=position,
+                    created_at=photo.created_at,
+                )
+                db.add(image)
                 db.flush()
-                for position, photo in enumerate(source.photos):
-                    image = ItemImage(
-                        item_id=item.id,
-                        filename=photo.filename,
-                        position=position,
-                        created_at=photo.created_at,
+                target = item_upload_dir(user.id, collection.id, item.id)
+                target.mkdir(parents=True, exist_ok=True)
+                for variant in VARIANT_NAMES:
+                    (staging / build_variant_filename(number, variant)).replace(
+                        target / build_variant_filename(image.id, variant)
                     )
-                    db.add(image)
-                    db.flush()
-                    original = zipfile.read(photo.path)
-                    variants = generate_image_variants(original).as_dict()
-                    # Keep the stored original byte-for-byte; only rebuild display variants.
-                    variants["original"] = original
-                    save_image_variants(
-                        variants, item_upload_dir(user.id, collection.id, item.id), image.id
-                    )
+                number += 1
         receipt.collection_id = collection.id
         log_activity(
             db,
@@ -377,4 +410,6 @@ def restore(
         db.rollback()
         raise
     finally:
+        if staging:
+            shutil.rmtree(staging, ignore_errors=True)
         file.file.close()

@@ -73,6 +73,16 @@ def register_exception_handlers(app: FastAPI) -> None:
             errors=_stringify_exceptions(exc.errors()),
         )
 
+    @app.exception_handler(OverflowError)
+    async def overflow_handler(request: Request, exc: OverflowError) -> JSONResponse:
+        # An id or offset beyond 64 bits cannot be looked up in SQLite.
+        if "SQLite INTEGER" not in str(exc):
+            return await unhandled_exception_handler(request, exc)
+        return _error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Number is out of range",
+        )
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled exception", exc_info=exc)

@@ -86,7 +86,11 @@ def register(request: RegisterRequest, db: Session = Depends(get_db)) -> Message
     if settings.auto_verify_email:
         user.is_verified = True
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
     user.username = str(user.id)
 
     token: str | None = None
@@ -101,28 +105,26 @@ def register(request: RegisterRequest, db: Session = Depends(get_db)) -> Message
         )
         db.add(email_token)
 
-    if settings.auto_verify_email:
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
-            )
+    user_id = user.id
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    if token is None:
         return MessageResponse(message="Account created")
 
+    # The account is committed first: SMTP may wait or retry, and an open
+    # transaction would hold SQLite's write lock and block every other request.
     try:
-        send_verification_email(request.email, token or "")
-        db.commit()
+        send_verification_email(request.email, token)
     except EmailDeliveryError:
-        db.rollback()
+        db.execute(delete(User).where(User.id == user_id, User.is_verified.is_(False)))
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Verification email could not be sent. Please try again later.",
         )
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
     return MessageResponse(message="Verification email sent")
 

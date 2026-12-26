@@ -912,6 +912,8 @@ export const DE_TRANSLATIONS: Record<string, string> = {
   "Username": "Benutzername",
   "Username already taken": "Benutzername ist bereits vergeben",
   "Username can only contain letters, numbers, hyphens, and underscores": "Benutzername darf nur Buchstaben, Zahlen, Bindestriche und Unterstriche enthalten",
+  "This username is reserved": "Dieser Benutzername ist reserviert",
+  "Number is out of range": "Zahl liegt außerhalb des gültigen Bereichs",
   "Username cannot be only numbers": "Benutzername darf nicht nur aus Zahlen bestehen",
   "Username is required": "Benutzername ist erforderlich",
   "Username must be at most 12 characters": "Benutzername darf maximal 12 Zeichen haben",

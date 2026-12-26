@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.schemas.types import UtcDatetime
 
 
 class FeaturedItemResponse(BaseModel):
@@ -15,4 +15,4 @@ class FeaturedItemResponse(BaseModel):
     notes: str | None
     primary_image_id: int | None = None
     is_highlight: bool
-    created_at: datetime
+    created_at: UtcDatetime

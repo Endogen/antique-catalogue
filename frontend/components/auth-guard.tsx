@@ -16,6 +16,10 @@ const buildRedirectPath = (pathname: string | null) => {
 
 const LOGOUT_REDIRECT_KEY = "antique_logout_redirect";
 
+/** Call before ending the session on purpose, to land on the homepage, not the login page. */
+export const leaveForHomepage = () =>
+  window.sessionStorage.setItem(LOGOUT_REDIRECT_KEY, "home");
+
 export const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const { status } = useAuth();
   const router = useRouter();

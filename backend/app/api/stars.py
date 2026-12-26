@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -36,6 +37,17 @@ def _collection_star_count(collection_id: int):
 
 def _item_star_count(item_id: int):
     return select(func.count(ItemStar.id)).where(ItemStar.item_id == item_id)
+
+
+def _add_star(db: Session, star: CollectionStar | ItemStar) -> bool:
+    """Store a star, or report that a simultaneous request changed it first."""
+    db.add(star)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return False
+    return True
 
 
 def _get_collection_for_star_or_404(db: Session, collection_id: int, user_id: int) -> Collection:
@@ -245,8 +257,8 @@ def star_collection(
         return StarStatusResponse(starred=True, star_count=star_count)
 
     star = CollectionStar(collection_id=collection_id, user_id=current_user.id)
-    db.add(star)
-    db.flush()
+    if not _add_star(db, star):
+        return get_collection_star_status(collection_id, current_user, db)
 
     log_activity(
         db,
@@ -352,8 +364,8 @@ def star_item(
         return StarStatusResponse(starred=True, star_count=star_count)
 
     star = ItemStar(item_id=item_id, user_id=current_user.id)
-    db.add(star)
-    db.flush()
+    if not _add_star(db, star):
+        return get_item_star_status(collection_id, item_id, current_user, db)
 
     log_activity(
         db,

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.types import UtcDatetime
 
 ALLOWED_FIELD_TYPES = {"text", "number", "date", "timestamp", "checkbox", "select"}
 
@@ -132,5 +132,5 @@ class FieldDefinitionResponse(BaseModel):
     is_private: bool
     options: dict[str, object] | None
     position: int
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime

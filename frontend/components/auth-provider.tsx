@@ -35,18 +35,20 @@ export const AuthProvider = ({
   const queryClient = useQueryClient();
 
   const loadUser = React.useCallback(async () => {
-    setStatus("loading");
+    // Keep the current status while reloading: "loading" makes AuthGuard unmount
+    // the open page, together with its forms and messages.
     setError(null);
     try {
       const data = await authApi.me();
       setUser(data);
       setStatus("authenticated");
     } catch (err) {
-      setUser(null);
       if (isApiError(err) && (err.status === 401 || err.status === 403)) {
+        setUser(null);
         setStatus("unauthenticated");
       } else {
-        setStatus("unauthenticated");
+        // An unreachable server does not end a session that is already open.
+        setStatus((current) => current === "authenticated" ? current : "unauthenticated");
         setError(isApiError(err) ? err.detail : "Unable to reach server");
       }
     }

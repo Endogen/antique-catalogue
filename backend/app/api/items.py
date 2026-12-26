@@ -139,10 +139,9 @@ def _select_filter(field: FieldDefinition, value: str) -> str:
 
 def _date_filter(value: str) -> str:
     try:
-        date.fromisoformat(value)
+        return date.fromisoformat(value).isoformat()
     except ValueError as exc:
         raise HTTPException(422, "Filter value must be a date (YYYY-MM-DD)") from exc
-    return value
 
 
 def _timestamp_filter(value: str) -> datetime:

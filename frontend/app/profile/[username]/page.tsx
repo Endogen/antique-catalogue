@@ -92,7 +92,7 @@ export default function PublicProfilePage() {
     void refetchCollections();
   }, [refetchCollections]);
 
-  const isOwnProfile = state.data?.username === user?.username;
+  const isOwnProfile = Boolean(user) && state.data?.username === user?.username;
   const filteredCollections = React.useMemo(() => {
     const term = collectionSearch.trim().toLowerCase();
     if (!term) {

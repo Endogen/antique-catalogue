@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 
 USERNAME_MAX_LENGTH = 12
+# /profiles/me is the signed-in user's own profile, so nobody can be found there.
+RESERVED_USERNAMES = {"me"}
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -24,6 +26,8 @@ def validate_username_for_user(value: str, *, user_id: int) -> str:
     _validate_username_format(normalized)
     if normalized.isdigit() and normalized != str(user_id):
         raise ValueError("Username cannot be only numbers")
+    if normalized in RESERVED_USERNAMES:
+        raise ValueError("This username is reserved")
     return normalized
 
 

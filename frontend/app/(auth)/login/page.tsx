@@ -12,6 +12,7 @@ import { useAuth } from "@/components/auth-provider";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { isApiError } from "@/lib/api";
+import { resolveRedirectPath } from "@/lib/redirect-path";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
@@ -44,21 +45,6 @@ const quickCards = [
     detail: "Publish collections with confidence."
   }
 ];
-
-const resolveRedirectPath = (raw: string | null) => {
-  if (!raw) {
-    return "/dashboard";
-  }
-  try {
-    const decoded = decodeURIComponent(raw);
-    if (decoded.startsWith("/") && !decoded.startsWith("//")) {
-      return decoded;
-    }
-  } catch {
-    // Ignore invalid redirect param.
-  }
-  return "/dashboard";
-};
 
 function LoginContent() {
   const router = useRouter();

@@ -178,7 +178,8 @@ export default function PublicCollectionPage() {
     [itemsQuery.data]
   );
   const itemsState: ItemsState = {
-    status: itemsQuery.isError
+    // A failed next page is reported below the items that are already loaded.
+    status: itemsQuery.isError && loadedItems.length === 0
       ? "error"
       : itemsQuery.isPending
         ? "loading"

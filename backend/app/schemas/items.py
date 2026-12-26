@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.types import UtcDatetime
 
 
 def _normalize_name(value: str) -> str:
@@ -85,8 +85,8 @@ class ItemResponse(BaseModel):
     star_count: int | None = None
     is_highlight: bool
     is_draft: bool = False
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class OwnerItemResponse(ItemResponse):

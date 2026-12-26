@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import {
   BadgeCheck,
   CalendarDays,
@@ -14,6 +13,7 @@ import {
   Trash2
 } from "lucide-react";
 
+import { leaveForHomepage } from "@/components/auth-guard";
 import { useAuth } from "@/components/auth-provider";
 import { useI18n } from "@/components/i18n-provider";
 import { useTheme, type ThemePreference } from "@/components/theme-provider";
@@ -27,11 +27,10 @@ import { Alert } from "@/components/ui/alert";
 const DELETE_TOKEN = "DELETE";
 
 export default function SettingsPage() {
-  const router = useRouter();
   const { user, logout, refresh } = useAuth();
   const { t, locale, availableLocales, setLocale } = useI18n();
   const { preference, setPreference } = useTheme();
-  const [resetEmail, setResetEmail] = React.useState("");
+  const [resetEmail, setResetEmail] = React.useState(user?.email ?? "");
   const [resetState, setResetState] = React.useState<{
     status: "idle" | "sending" | "sent" | "error";
     message?: string;
@@ -59,12 +58,6 @@ export default function SettingsPage() {
     },
     [locale]
   );
-
-  React.useEffect(() => {
-    if (user?.email && !resetEmail) {
-      setResetEmail(user.email);
-    }
-  }, [user?.email, resetEmail]);
 
   const handlePasswordReset = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -97,8 +90,8 @@ export default function SettingsPage() {
     setDeleteState({ status: "working" });
     try {
       await authApi.deleteAccount();
+      leaveForHomepage();
       await logout();
-      router.replace("/");
     } catch (error) {
       setDeleteState({
         status: "error",

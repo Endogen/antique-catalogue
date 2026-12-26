@@ -595,13 +595,44 @@ const buildSchemaTemplateListQuery = (options: {
   return query ? `?${query}` : "";
 };
 
-const refreshAccessToken = async (): Promise<string | null> => {
+const isExpired = (token: string): boolean => {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" && payload.exp * 1000 <= Date.now();
+  } catch {
+    // The server validates malformed tokens.
+    return false;
+  }
+};
+
+/** The token another tab has stored since `rejected` was sent, if any. */
+const adoptRenewedToken = (rejected: string | null): string | null => {
+  const stored = storageGet(ACCESS_TOKEN_STORAGE_KEY);
+  if (!stored || stored === rejected || isExpired(stored)) {
+    return null;
+  }
+  inMemoryAccessToken = stored;
+  return stored;
+};
+
+// The refresh cookie is shared by all tabs and works once. Tabs take turns, so
+// the second one finds the first one's token instead of ending the session.
+const withRefreshLock = <T>(run: () => Promise<T>): Promise<T> =>
+  typeof navigator !== "undefined" && navigator.locks
+    ? navigator.locks.request("antique-auth-refresh", run)
+    : run();
+
+const refreshAccessToken = async (rejected: string | null): Promise<string | null> => {
   if (refreshPromise) {
     return refreshPromise;
   }
 
-  refreshPromise = (async () => {
+  refreshPromise = withRefreshLock(async () => {
     try {
+      const renewed = adoptRenewedToken(rejected);
+      if (renewed) {
+        return renewed;
+      }
       const response = await fetch(buildApiUrl("/auth/refresh"), {
         method: "POST",
         credentials: "include"
@@ -609,6 +640,14 @@ const refreshAccessToken = async (): Promise<string | null> => {
 
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
+          if (rejected && !navigator.locks) {
+            // Plain HTTP has no locks: let a tab that won the race store its token.
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+          const renewed = adoptRenewedToken(rejected);
+          if (renewed) {
+            return renewed;
+          }
           setAccessToken(null);
         }
         return null;
@@ -623,10 +662,10 @@ const refreshAccessToken = async (): Promise<string | null> => {
       return data.access_token;
     } catch {
       return null;
-    } finally {
-      refreshPromise = null;
     }
-  })();
+  }).finally(() => {
+    refreshPromise = null;
+  });
 
   return refreshPromise;
 };
@@ -686,15 +725,11 @@ export const apiFetch = async (
 ): Promise<Response> => {
   const { skipAuth = false, skipRefresh = false, ...init } = options;
   const headers = new Headers(init.headers);
+  let token: string | null = null;
   if (!skipAuth && !headers.has("Authorization")) {
-    let token = getAccessToken();
-    if (token && !skipRefresh) {
-      try {
-        const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-        if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
-          token = await refreshAccessToken();
-        }
-      } catch { /* The server validates malformed tokens. */ }
+    token = getAccessToken();
+    if (token && !skipRefresh && isExpired(token)) {
+      token = await refreshAccessToken(token);
     }
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
@@ -703,7 +738,7 @@ export const apiFetch = async (
   });
   let response = await request();
   if (response.status === 401 && !skipAuth && !skipRefresh) {
-    const token = await refreshAccessToken();
+    token = await refreshAccessToken(token);
     if (token) {
       headers.set("Authorization", `Bearer ${token}`);
       response = await request();

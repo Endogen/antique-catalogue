@@ -365,4 +365,10 @@ def serve_avatar(user_id: int, variant: str) -> FileResponse:
     path = avatar_upload_dir(user_id) / filename
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
-    return FileResponse(path, media_type="image/jpeg", filename=filename)
+    # The address stays the same when the picture changes, so always revalidate.
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        filename=filename,
+        headers={"Cache-Control": "no-cache"},
+    )

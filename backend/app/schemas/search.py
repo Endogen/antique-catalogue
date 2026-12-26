@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel
+
+from app.schemas.types import UtcDatetime
 
 
 class ItemSearchResponse(BaseModel):
@@ -14,5 +14,5 @@ class ItemSearchResponse(BaseModel):
     primary_image_id: int | None = None
     image_count: int | None = None
     is_highlight: bool
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime

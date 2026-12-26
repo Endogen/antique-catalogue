@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.types import UtcDatetime
 
 
 class AdminLoginRequest(BaseModel):
@@ -32,8 +32,8 @@ class AdminCollectionResponse(BaseModel):
     description: str | None
     is_public: bool
     is_featured: bool
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class AdminCollectionListResponse(BaseModel):
@@ -49,8 +49,8 @@ class AdminUserResponse(BaseModel):
     is_verified: bool
     collection_count: int
     item_count: int
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class AdminUserListResponse(BaseModel):
@@ -81,7 +81,7 @@ class AdminFeaturedItemResponse(BaseModel):
     notes: str | None
     primary_image_id: int | None = None
     is_featured: bool
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class AdminFeaturedItemsRequest(BaseModel):
@@ -108,8 +108,8 @@ class AdminItemResponse(BaseModel):
     is_featured: bool
     is_highlight: bool
     image_count: int
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class AdminItemListResponse(BaseModel):

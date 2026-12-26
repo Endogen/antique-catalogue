@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.schemas.types import UtcDatetime
 
 
 class ActivityLogResponse(BaseModel):
@@ -15,4 +15,4 @@ class ActivityLogResponse(BaseModel):
     target_path: str | None = None
     summary: str
     context: dict[str, object] | None = None
-    created_at: datetime
+    created_at: UtcDatetime

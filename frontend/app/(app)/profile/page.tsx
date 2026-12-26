@@ -62,7 +62,9 @@ export default function ProfilePage() {
     status: "idle" | "uploading" | "deleting" | "error";
     message?: string;
   }>({ status: "idle" });
-  const [avatarKey, setAvatarKey] = React.useState(0);
+  // The picture's address never changes, and a page reuses images it has already
+  // shown, so a new avatar needs a new address to appear.
+  const [avatarVersion, setAvatarVersion] = React.useState(() => Date.now());
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const formatDate = React.useCallback(
@@ -123,7 +125,7 @@ export default function ProfilePage() {
     try {
       const data = await profileApi.uploadAvatar(file);
       setProfileData(data);
-      setAvatarKey((prev) => prev + 1);
+      setAvatarVersion(Date.now());
       setAvatarState({ status: "idle" });
     } catch (error) {
       setAvatarState({
@@ -304,8 +306,7 @@ export default function ProfilePage() {
             <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-full border-2 border-border bg-muted">
               {profile?.has_avatar ? (
                 <Image
-                  key={avatarKey}
-                  src={avatarUrl(profile.id, "medium")}
+                  src={`${avatarUrl(profile.id, "medium")}?v=${avatarVersion}`}
                   alt={profile.username}
                   width={96}
                   height={96}

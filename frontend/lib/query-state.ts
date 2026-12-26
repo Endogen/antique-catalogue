@@ -18,6 +18,10 @@ export type LoadState<T> = {
  * in-flight requests are cancelled on key change, only the newest response is
  * kept (no stale overwrite), identical keys are deduped, and results are cached
  * across navigation.
+ *
+ * Data that is already on screen survives a failed background refresh: replacing
+ * it with an error would also discard whatever the user is typing. Only a
+ * definite answer (signed out, forbidden, deleted) takes it away.
  */
 export function toLoadState<T>(
   query: Pick<
@@ -27,7 +31,8 @@ export function toLoadState<T>(
   fallbackError: string,
   fallbackData: T
 ): LoadState<T> {
-  if (query.isError) {
+  const isDefinite = isApiError(query.error) && query.error.status < 500;
+  if (query.isError && (query.data === undefined || isDefinite)) {
     return {
       status: "error",
       data: query.data ?? fallbackData,

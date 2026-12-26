@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.types import UtcDatetime
 
 
 class ItemImageUpdateRequest(BaseModel):
@@ -16,4 +16,4 @@ class ItemImageResponse(BaseModel):
     item_id: int
     filename: str
     position: int
-    created_at: datetime
+    created_at: UtcDatetime

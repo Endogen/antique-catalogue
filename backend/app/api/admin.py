@@ -95,12 +95,15 @@ def _require_admin_config() -> None:
         )
 
 
+def _matches(value: str, expected: str) -> bool:
+    # compare_digest only accepts non-ASCII text as bytes.
+    return hmac.compare_digest(value.encode(), expected.encode())
+
+
 def _verify_admin_credentials(email: str, password: str) -> bool:
     if not settings.admin_email or not settings.admin_password:
         return False
-    return hmac.compare_digest(email, settings.admin_email) and hmac.compare_digest(
-        password, settings.admin_password
-    )
+    return _matches(email, settings.admin_email) and _matches(password, settings.admin_password)
 
 
 def get_admin_subject(
@@ -148,7 +151,7 @@ def get_admin_subject(
             detail="Invalid token",
         )
 
-    if not hmac.compare_digest(subject, settings.admin_email):
+    if not _matches(subject, settings.admin_email):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token",
@@ -424,6 +427,16 @@ def delete_admin_item(
     return MessageResponse(message="Item deleted")
 
 
+def _set_featured(db: Session, model, featured: bool, *criteria) -> None:
+    # Homepage curation is not an edit: keep the owner's "last updated" date.
+    db.execute(
+        update(model)
+        .where(model.is_featured.is_(not featured), *criteria)
+        .values(is_featured=featured, updated_at=model.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+
+
 @router.post("/featured", response_model=MessageResponse)
 def set_featured_collection(
     request: AdminFeatureRequest,
@@ -432,8 +445,8 @@ def set_featured_collection(
 ) -> MessageResponse:
     _require_admin_config()
     if request.collection_id is None:
-        db.execute(update(Collection).values(is_featured=False))
-        db.execute(update(Item).values(is_featured=False))
+        _set_featured(db, Collection, False)
+        _set_featured(db, Item, False)
         db.commit()
         return MessageResponse(message="Featured collection cleared")
 
@@ -447,13 +460,12 @@ def set_featured_collection(
             detail="Only public collections can be featured",
         )
 
-    db.execute(update(Collection).values(is_featured=False))
-    db.execute(update(Item).values(is_featured=False))
-    collection.is_featured = True
-    db.add(collection)
-    featured_items = (
+    _set_featured(db, Collection, False)
+    _set_featured(db, Item, False)
+    _set_featured(db, Collection, True, Collection.id == collection.id)
+    featured_ids = (
         db.execute(
-            select(Item)
+            select(Item.id)
             .where(
                 Item.collection_id == collection.id,
                 Item.is_draft.is_(False),
@@ -464,9 +476,7 @@ def set_featured_collection(
         .scalars()
         .all()
     )
-    for item in featured_items:
-        item.is_featured = True
-        db.add(item)
+    _set_featured(db, Item, True, Item.id.in_(featured_ids))
     db.commit()
     return MessageResponse(message="Featured collection updated")
 
@@ -531,8 +541,8 @@ def set_featured_items(
                 detail="One or more items could not be found in the featured collection",
             )
 
-    db.execute(update(Item).where(Item.collection_id == collection_id).values(is_featured=False))
+    _set_featured(db, Item, False, Item.collection_id == collection_id)
     if request.item_ids:
-        db.execute(update(Item).where(Item.id.in_(request.item_ids)).values(is_featured=True))
+        _set_featured(db, Item, True, Item.id.in_(request.item_ids))
     db.commit()
     return MessageResponse(message="Featured items updated")

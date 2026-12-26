@@ -29,6 +29,11 @@ def timestamp_key(value: str | None) -> str | None:
         return None
 
 
+def text_key(value: str | None) -> str | None:
+    """Ignore case in every alphabet; SQLite's own lower() only knows ASCII."""
+    return value.casefold() if isinstance(value, str) else None
+
+
 def enable_sqlite_pragmas(engine: Engine) -> None:
     """Configure SQLite connections for safe concurrent use.
 
@@ -42,6 +47,7 @@ def enable_sqlite_pragmas(engine: Engine) -> None:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
         dbapi_connection.create_function("timestamp_key", 1, timestamp_key, deterministic=True)
+        dbapi_connection.create_function("text_key", 1, text_key, deterministic=True)
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")

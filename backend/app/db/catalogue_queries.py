@@ -2,6 +2,7 @@
 
 from sqlalchemy import and_, func, or_, select
 
+from app.db.session import text_key
 from app.models.collection import Collection
 from app.models.item import Item
 from app.models.item_image import ItemImage
@@ -9,7 +10,8 @@ from app.models.item_image import ItemImage
 
 def matches_text(term: str, *columns):
     """Match literal text, including SQL wildcard and escape characters."""
-    return or_(*(column.icontains(term, autoescape=True) for column in columns))
+    key = text_key(term)
+    return or_(*(func.text_key(column).contains(key, autoescape=True) for column in columns))
 
 
 def primary_image_id():

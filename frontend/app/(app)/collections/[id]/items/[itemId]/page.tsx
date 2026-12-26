@@ -35,7 +35,7 @@ import {
 } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
-import { formatMetadataNumber } from "@/lib/format";
+import { formatMetadataDate, formatMetadataNumber } from "@/lib/format";
 import { Card, EmptyState } from "@/components/ui/card";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
 import { Alert } from "@/components/ui/alert";
@@ -58,24 +58,6 @@ export default function ItemDetailPage() {
   const itemId = Array.isArray(params?.itemId)
     ? params.itemId[0]
     : params?.itemId;
-
-  const formatDate = React.useCallback(
-    (value?: string | null) => {
-      if (!value) {
-        return "—";
-      }
-      const parsed = new Date(value);
-      if (Number.isNaN(parsed.getTime())) {
-        return value;
-      }
-      return new Intl.DateTimeFormat(locale, {
-        month: "short",
-        day: "numeric",
-        year: "numeric"
-      }).format(parsed);
-    },
-    [locale]
-  );
 
   const formatDateTime = React.useCallback(
     (value?: string | null) => {
@@ -114,7 +96,7 @@ export default function ItemDetailPage() {
       }
 
       if (fieldType === "date") {
-        return typeof value === "string" ? formatDate(value) : String(value);
+        return typeof value === "string" ? formatMetadataDate(locale, value) : String(value);
       }
 
       if (fieldType === "timestamp") {
@@ -131,7 +113,7 @@ export default function ItemDetailPage() {
 
       return String(value);
     },
-    [formatDate, formatDateTime, locale, t]
+    [formatDateTime, locale, t]
   );
 
   const queryClient = useQueryClient();

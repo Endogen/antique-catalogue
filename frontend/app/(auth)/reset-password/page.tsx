@@ -57,7 +57,7 @@ const tips = [
 function ResetPasswordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { status } = useAuth();
+  const { status, logout } = useAuth();
   const { t } = useI18n();
   const [formError, setFormError] = React.useState<string | null>(null);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
@@ -78,11 +78,15 @@ function ResetPasswordContent() {
     }
   });
 
+  // Settings sends reset links to people who are signed in, so a link must work.
+  const isRedirecting =
+    status === "authenticated" && !getPrefillToken(searchParams) && !successMessage;
+
   React.useEffect(() => {
-    if (status === "authenticated") {
+    if (isRedirecting) {
       router.replace("/dashboard");
     }
-  }, [status, router]);
+  }, [isRedirecting, router]);
 
   React.useEffect(() => {
     const token = getPrefillToken(searchParams);
@@ -100,6 +104,10 @@ function ResetPasswordContent() {
         password: values.password
       });
       setSuccessMessage(response.message || "Password reset successful.");
+      if (status === "authenticated") {
+        // The server has ended every session of this account, including this one.
+        await logout().catch(() => undefined);
+      }
     } catch (error) {
       setFormError(
         isApiError(error)
@@ -109,7 +117,7 @@ function ResetPasswordContent() {
     }
   };
 
-  if (status === "authenticated") {
+  if (isRedirecting) {
     return (
       <div className="col-span-full flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground">
         {t("Redirecting to your workspace...")}

@@ -324,7 +324,8 @@ export default function CollectionDetailPage() {
     [itemsQuery.data]
   );
   const itemsState: ItemsState = {
-    status: itemsQuery.isError
+    // A failed next page is reported below the items that are already loaded.
+    status: itemsQuery.isError && loadedItems.length === 0
       ? "error"
       : itemsQuery.isPending
         ? "loading"
@@ -416,6 +417,7 @@ export default function CollectionDetailPage() {
   };
 
   const itemCount = itemsState.data.length;
+  const hasFilters = Boolean(debouncedSearch || filters.length);
 
   return (
     <div className="space-y-8">
@@ -847,7 +849,31 @@ export default function CollectionDetailPage() {
               </Button>
             </div>
           </Alert>
-        ) : itemsState.data.length === 0 ? (
+        ) : itemCount === 0 && hasFilters ? (
+          <Card tone="subtle" padding="lg">
+            <Eyebrow>
+              {t("No matches")}
+            </Eyebrow>
+            <SectionHeading as="h3" className="mt-3">
+              {t("No items match these filters.")}
+            </SectionHeading>
+            <p className="mt-3 max-w-xl text-sm text-muted-strong">
+              {t("Try adjusting your filters or clearing them to see more items.")}
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              {filters.length > 0 ? (
+                <Button variant="outline" onClick={handleClearFilters}>
+                  {t("Clear filters")}
+                </Button>
+              ) : null}
+              {debouncedSearch ? (
+                <Button variant="ghost" onClick={() => setSearch("")}>
+                  {t("Clear search")}
+                </Button>
+              ) : null}
+            </div>
+          </Card>
+        ) : itemCount === 0 ? (
           <Card tone="subtle" padding="lg">
             <div className="flex flex-wrap items-start justify-between gap-6">
               <div>
