@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { ArrowUpRight, Image as ImageIcon, Star } from "lucide-react";
 
-import { useAuthenticatedImageUrl } from "@/lib/use-authenticated-image";
+import { AuthenticatedImage } from "@/components/authenticated-image";
+import type { ItemLayout } from "@/components/item-layout";
 import { cn } from "@/lib/utils";
 import { Eyebrow } from "@/components/ui/typography";
 
@@ -36,6 +36,8 @@ type ItemPreviewCardProps = {
   starDisabled?: boolean;
   openLabel: string;
   className?: string;
+  /** "gallery" shows little more than the photo. */
+  layout?: ItemLayout;
 };
 
 const truncate = (value: string, maxLength: number) =>
@@ -63,7 +65,8 @@ export function ItemPreviewCard({
   isStarred = false,
   starDisabled = false,
   openLabel,
-  className
+  className,
+  layout = "cards"
 }: ItemPreviewCardProps) {
   const shortTitle = truncate(title, 70);
   const descriptionText = description?.trim()
@@ -71,26 +74,74 @@ export function ItemPreviewCard({
     : descriptionFallback;
   const visibleMetadata = metadata.slice(0, 2);
   const hasOverflowMetadata = metadata.length > visibleMetadata.length;
-  const resolvedImageSrc = useAuthenticatedImageUrl(imageSrc ?? null);
+
+  if (layout === "gallery") {
+    return (
+      <article
+        className={cn(
+          "relative overflow-hidden rounded-2xl border border-border bg-card/90 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:border-muted-subtle hover:shadow-md",
+          isHighlighted ? highlightClassName : null,
+          className
+        )}
+      >
+        <Link href={href} className="group block focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <div className="relative aspect-square overflow-hidden bg-muted">
+            {imageSrc ? (
+              <AuthenticatedImage
+                src={imageSrc}
+                alt={imageAlt ?? title}
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center bg-linear-to-br from-muted via-background to-brand-muted/50">
+                <ImageIcon className="h-6 w-6 text-brand" aria-label={imageFallbackLabel} />
+              </div>
+            )}
+            {(imageCount ?? 0) > 1 ? (
+              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white" aria-label={imageCountLabel}>
+                <ImageIcon className="h-3 w-3" aria-hidden="true" />
+                {imageCount}
+              </span>
+            ) : null}
+          </div>
+          <div className="p-3">
+            <h3 className="truncate text-sm font-semibold text-foreground">{title}</h3>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{metadata[0]?.value || eyebrow}</p>
+          </div>
+        </Link>
+        {onToggleStar ? (
+          <button
+            type="button"
+            onClick={onToggleStar}
+            disabled={starDisabled}
+            aria-pressed={isStarred}
+            className="group/button absolute right-1.5 top-1.5 flex h-10 items-center gap-1 rounded-full bg-black/45 px-3 text-xs font-medium tabular-nums text-white backdrop-blur-sm transition hover:bg-black/60 disabled:opacity-60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Star className={cn("h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-active/button:scale-50 motion-reduce:transition-none", isStarred && "fill-current text-amber-300")} aria-hidden="true" />
+            {starCount ?? 0}
+          </button>
+        ) : null}
+      </article>
+    );
+  }
 
   return (
     <article
       className={cn(
-        "flex h-full min-h-124 flex-col rounded-3xl border border-border bg-card/90 p-5 shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-muted-subtle hover:shadow-md",
+        "flex h-full flex-col rounded-3xl border border-border bg-card/90 p-5 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:border-muted-subtle hover:shadow-md",
         isHighlighted ? highlightClassName : null,
         className
       )}
     >
       <Link href={href} className="group flex flex-1 flex-col">
         <div className="h-44 overflow-hidden rounded-2xl border border-border bg-background">
-          {resolvedImageSrc ? (
-            <Image
-              src={resolvedImageSrc}
+          {imageSrc ? (
+            <AuthenticatedImage
+              src={imageSrc}
               alt={imageAlt ?? title}
               width={640}
               height={352}
-              className="block h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-              unoptimized
+              className="block h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none"
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 bg-linear-to-br from-muted via-background to-brand-muted/50 text-muted-foreground">

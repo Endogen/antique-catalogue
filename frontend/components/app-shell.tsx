@@ -10,7 +10,6 @@ import {
   Home,
   LayoutGrid,
   LogOut,
-  Menu,
   Search,
   Settings2,
   Star,
@@ -20,6 +19,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { BottomNav } from "@/components/bottom-nav";
 import { leaveForHomepage } from "@/components/auth-guard";
 import { useAuth } from "@/components/auth-provider";
 import { useI18n } from "@/components/i18n-provider";
@@ -40,9 +40,11 @@ type NavItem = {
 type SidebarContentProps = {
   onNavigate?: () => void;
   onClose?: () => void;
+  /** Phones have no room for signing out in the header, so it lives here. */
+  logout?: { onClick: () => void; busy: boolean };
 };
 
-const SidebarContent = ({ onNavigate, onClose }: SidebarContentProps) => {
+const SidebarContent = ({ onNavigate, onClose, logout }: SidebarContentProps) => {
   const pathname = usePathname();
   const { t } = useI18n();
   const { user } = useAuth();
@@ -259,6 +261,19 @@ const SidebarContent = ({ onNavigate, onClose }: SidebarContentProps) => {
               </span>
             </span>
           </Link>
+          {logout ? (
+            <button
+              type="button"
+              onClick={logout.onClick}
+              disabled={logout.busy}
+              className="mt-1 flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium text-panel-muted-foreground transition hover:bg-panel-border/60 hover:text-panel-foreground disabled:opacity-50"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-panel">
+                <LogOut className="h-4 w-4" />
+              </span>
+              {logout.busy ? t("Logging out...") : t("Log out")}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -331,6 +346,13 @@ export const AppShell = ({ children }: AppShellProps) => {
     setMobileOpen(false);
   }, [pathname]);
 
+  // A new page fades in. Opacity only: moving it would also move the
+  // full-screen views inside, which are positioned against the window.
+  const mainRef = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    mainRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+  }, [pathname]);
+
   React.useEffect(() => {
     if (!mobileOpen) {
       document.body.style.overflow = "";
@@ -381,18 +403,13 @@ export const AppShell = ({ children }: AppShellProps) => {
             aria-hidden={immersive || undefined}
             className="sticky top-0 z-30 border-b border-border/80 bg-background/80 backdrop-blur-sm"
           >
-            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4 lg:px-10">
+            <div className="flex items-center justify-between gap-3 px-4 py-2 pt-[max(env(safe-area-inset-top),0.5rem)] sm:px-6 lg:px-10 lg:py-4">
               <div className="flex min-w-0 items-center gap-3">
-                <button
-                  type="button"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-card/80 text-muted-strong shadow-xs transition hover:border-muted-subtle hover:text-foreground lg:hidden"
-                  onClick={() => setMobileOpen(true)}
-                  aria-label={t("Open menu")}
-                >
-                  <Menu className="h-5 w-5" />
-                </button>
+                <Link href="/dashboard" className="shrink-0 lg:hidden" aria-label={t("Dashboard")}>
+                  <Image src="/logo.png" alt="" width={36} height={36} className="rounded-full" />
+                </Link>
                 <div className="min-w-0">
-                  <Eyebrow tone="brand" spacing="wide" className="truncate">
+                  <Eyebrow tone="brand" spacing="wide" className="hidden truncate lg:block">
                     {t("Workspace")}
                   </Eyebrow>
                   <p className="truncate font-display text-xl text-foreground">
@@ -428,51 +445,45 @@ export const AppShell = ({ children }: AppShellProps) => {
                 </div>
               </div>
             </div>
-            <div className="px-4 pb-3 sm:px-6 sm:pb-4 md:hidden">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-subtle" />
-                  <input
-                    type="search"
-                    placeholder={t("Search all items")}
-                    className="h-10 w-full rounded-full border border-border bg-card/90 pl-9 pr-3 text-sm text-muted-strong shadow-xs transition focus:border-brand-border focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    value={searchValue}
-                    onChange={(event) => setSearchValue(event.target.value)}
-                    onKeyDown={handleSearchKeyDown}
-                  />
-                </div>
-                <Button
-                  variant="secondary"
-                  className="shrink-0 rounded-full"
-                  onClick={handleLogout}
-                  disabled={isLoggingOut}
-                >
-                  {isLoggingOut ? t("Logging out...") : t("Log out")}
-                </Button>
-              </div>
-            </div>
           </header>
 
-          <main className="flex-1 px-4 pb-12 pt-6 sm:px-6 sm:pt-8 lg:px-10">
+          <main ref={mainRef} className="flex-1 px-4 pb-[calc(var(--bottom-bar)+3rem)] pt-6 sm:px-6 sm:pt-8 lg:px-10">
             {children}
           </main>
         </div>
       </div>
 
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div
-            className="absolute inset-0 bg-stone-950/60 transition-opacity duration-300 starting:opacity-0"
-            onClick={() => setMobileOpen(false)}
+      <BottomNav inert={immersive} menuOpen={mobileOpen} onMenu={() => setMobileOpen(true)} />
+
+      {/* Always rendered, so closing slides out just as opening slides in. */}
+      <div
+        inert={!mobileOpen}
+        aria-hidden={!mobileOpen || undefined}
+        className={cn(
+          "fixed inset-0 z-40 transition-[visibility] duration-300 lg:hidden",
+          mobileOpen ? "visible" : "invisible"
+        )}
+      >
+        <div
+          className={cn(
+            "absolute inset-0 bg-stone-950/60 transition-opacity duration-300",
+            mobileOpen ? "opacity-100" : "opacity-0"
+          )}
+          onClick={() => setMobileOpen(false)}
+        />
+        <div
+          className={cn(
+            "absolute right-0 top-0 h-full w-80 max-w-[85vw] overflow-y-auto overscroll-contain border-l border-panel-border bg-panel-deep p-6 pb-[max(env(safe-area-inset-bottom),1.5rem)] pt-[max(env(safe-area-inset-top),1.5rem)] text-panel-foreground shadow-2xl transition duration-300 ease-out motion-reduce:transition-none",
+            mobileOpen ? "translate-x-0" : "translate-x-full"
+          )}
+        >
+          <SidebarContent
+            onNavigate={() => setMobileOpen(false)}
+            onClose={() => setMobileOpen(false)}
+            logout={{ onClick: () => void handleLogout(), busy: isLoggingOut }}
           />
-          <div className="absolute left-0 top-0 h-full w-80 max-w-[85vw] overflow-y-auto overscroll-contain border-r border-panel-border bg-panel-deep p-6 text-panel-foreground shadow-2xl transition duration-300 ease-out starting:opacity-0 motion-safe:starting:-translate-x-full">
-            <SidebarContent
-              onNavigate={() => setMobileOpen(false)}
-              onClose={() => setMobileOpen(false)}
-            />
-          </div>
         </div>
-      ) : null}
+      </div>
     </div>
     </ImmersiveContext.Provider>
   );

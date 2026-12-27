@@ -21,7 +21,9 @@ const cache = new Map<string, CacheEntry>();
 
 const loadBlobUrl = async (url: string, entry: CacheEntry) => {
   try {
-    const response = await apiFetch(url, { cache: "no-store" });
+    // Always asks the server, which answers "unchanged" for a public photo the
+    // browser still has. Private photos are never stored; their headers say so.
+    const response = await apiFetch(url, { cache: "no-cache" });
     if (!response.ok) {
       if (cache.get(url) === entry) cache.delete(url);
       return null;

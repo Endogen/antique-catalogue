@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.api.photo_uploads import add_photo, commit_photo, read_photo
+from app.api.photo_uploads import add_photo, commit_photo, encode_photo, read_photo
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.item import Item
@@ -135,11 +135,13 @@ if MULTIPART_AVAILABLE:
     ) -> SpeedCaptureNewResponse:
         """Create a new draft item and upload its first image."""
         filename, payload = read_photo(file)
+        _get_own_collection_or_404(db, collection_id, current_user.id)
+        variants = encode_photo(db, payload)
         item = create_draft(db, collection_id, current_user.id)
         image = add_photo(db, item.id, filename)
         output_dir = item_upload_dir(current_user.id, collection_id, item.id)
 
-        commit_photo(db, payload, output_dir, image.id)
+        commit_photo(db, variants, output_dir, image.id)
         db.refresh(item)
         db.refresh(image)
 
@@ -174,14 +176,23 @@ if MULTIPART_AVAILABLE:
                 detail="Draft item not found",
             )
 
-        image = add_photo(db, item.id, filename)
+        variants = encode_photo(db, payload)
+        image = add_photo(db, item_id, filename)
+        # Look again: the draft may have been moved or published meanwhile.
+        item = _get_own_draft_or_404(db, item_id, current_user.id)
+        if item.collection_id != collection_id:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Draft item not found",
+            )
         output_dir = item_upload_dir(current_user.id, collection_id, item.id)
 
         total_images = db.execute(
             select(func.count(ItemImage.id)).where(ItemImage.item_id == item.id)
         ).scalar_one()
 
-        commit_photo(db, payload, output_dir, image.id)
+        commit_photo(db, variants, output_dir, image.id)
         db.refresh(image)
 
         return SpeedCaptureAddResponse(

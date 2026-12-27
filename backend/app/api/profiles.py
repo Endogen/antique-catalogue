@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.db.catalogue_queries import cover_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.collection_star import CollectionStar
@@ -225,6 +226,7 @@ def list_public_profile_collections(
             Collection,
             func.coalesce(item_counts.c.item_count, 0),
             func.coalesce(star_counts.c.star_count, 0),
+            cover_image_id(),
         )
         .outerjoin(item_counts, item_counts.c.collection_id == Collection.id)
         .outerjoin(star_counts, star_counts.c.collection_id == Collection.id)
@@ -233,7 +235,8 @@ def list_public_profile_collections(
     ).all()
 
     collections: list[Collection] = []
-    for collection, item_count, star_count in rows:
+    for collection, item_count, star_count, cover_id in rows:
+        setattr(collection, "cover_image_id", cover_id)
         setattr(collection, "item_count", item_count)
         setattr(collection, "star_count", star_count)
         setattr(collection, "owner_username", user.username)

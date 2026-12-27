@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
 import { useAuthenticatedImageUrl } from "@/lib/use-authenticated-image";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { usePhotoGestures } from "@/lib/use-photo-gestures";
 import { cn } from "@/lib/utils";
 
 type LightboxProps = {
@@ -15,6 +16,8 @@ type LightboxProps = {
   src: string | null;
   alt?: string;
   onClose: () => void;
+  /** An extra control beside the close button. */
+  action?: React.ReactNode;
   /**
    * Browsing through a set of photos. Previous/next buttons, the arrow keys
    * and horizontal swipes step through them; omit for a single photo.
@@ -27,20 +30,16 @@ type LightboxProps = {
   };
 };
 
-/** A horizontal swipe shorter than this is treated as a tap. */
-const SWIPE_THRESHOLD_PX = 50;
-
 const navButtonClassName =
   "absolute top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg backdrop-blur-sm transition hover:bg-black/65 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70";
 
-export function Lightbox({ open, src, alt, onClose, navigation }: LightboxProps) {
+export function Lightbox({ open, src, alt, onClose, action, navigation }: LightboxProps) {
   const { t } = useI18n();
   const resolvedSrc = useAuthenticatedImageUrl(src);
   const isOpen = open && Boolean(src);
   // Handles Escape, body scroll lock, focus containment and focus restore.
   const containerRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
   const labelId = React.useId();
-  const swipeStart = React.useRef<{ x: number; y: number } | null>(null);
   const canNavigate = Boolean(navigation && navigation.total > 1);
 
   // While the next photo loads, keep the current one on screen so the frame
@@ -57,6 +56,32 @@ export function Lightbox({ open, src, alt, onClose, navigation }: LightboxProps)
     }
   }, [isOpen]);
   const shownSrc = resolvedSrc ?? displaySrc;
+
+  const { surfaceRef, photoRef, zoomed } = usePhotoGestures({
+    photo: isOpen ? src : null,
+    onPrevious: canNavigate ? navigation?.onPrevious : undefined,
+    onNext: canNavigate ? navigation?.onNext : undefined,
+    onDismiss: onClose
+  });
+  const setSurface = React.useCallback((element: HTMLDivElement | null) => {
+    containerRef.current = element;
+    surfaceRef(element);
+  }, [containerRef, surfaceRef]);
+  // Zooming in is for maker's marks and hairline cracks: fetch the full photo.
+  // It takes the place of the smaller one at the same size, so nothing jumps.
+  const [detail, setDetail] = React.useState<{ src: string; width: number; height: number } | null>(null);
+  React.useEffect(() => {
+    const image = photoRef.current?.querySelector("img");
+    if (!zoomed || !src || !image) return;
+    setDetail((current) =>
+      current?.src === src ? current : { src, width: image.offsetWidth, height: image.offsetHeight }
+    );
+  }, [zoomed, src, photoRef]);
+  const detailSrc = useAuthenticatedImageUrl(
+    isOpen && src && detail?.src === src ? src.replace(/\/large\.jpg$/, "/original.jpg") : null
+  );
+
+  const showsDetail = detailSrc !== null && shownSrc === resolvedSrc;
 
   // Keep the latest callbacks for the key listener without re-binding it.
   const navigationRef = React.useRef(navigation);
@@ -85,30 +110,6 @@ export function Lightbox({ open, src, alt, onClose, navigation }: LightboxProps)
     return null;
   }
 
-  const handleTouchStart = (event: React.TouchEvent) => {
-    const touch = event.touches[0];
-    swipeStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
-  };
-
-  const handleTouchEnd = (event: React.TouchEvent) => {
-    const start = swipeStart.current;
-    const touch = event.changedTouches[0];
-    swipeStart.current = null;
-    if (!start || !touch || !navigation || !canNavigate) {
-      return;
-    }
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    if (Math.abs(dx) < SWIPE_THRESHOLD_PX || Math.abs(dx) < Math.abs(dy)) {
-      return;
-    }
-    if (dx > 0) {
-      navigation.onPrevious();
-    } else {
-      navigation.onNext();
-    }
-  };
-
   // Rendered at the document root: an ancestor that creates its own stacking
   // context (such as the sticky photo column) would otherwise let the app
   // header paint over the lightbox.
@@ -118,22 +119,20 @@ export function Lightbox({ open, src, alt, onClose, navigation }: LightboxProps)
     // the photo) while staying inside the focus trap. A click on the dimmed
     // backdrop itself closes it.
     <div
-      ref={containerRef}
+      ref={setSurface}
       role="dialog"
       aria-modal="true"
       aria-label={alt ? undefined : t("Expanded image")}
       aria-labelledby={alt ? labelId : undefined}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/90 px-4 pb-6 pt-16 outline-hidden transition-opacity duration-200 starting:opacity-0 short:py-3 sm:px-20"
+      className="fixed inset-0 z-50 flex touch-none items-center overflow-hidden justify-center bg-stone-950/90 px-4 pb-6 pt-16 outline-hidden transition-opacity duration-200 starting:opacity-0 short:py-3 sm:px-20"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
         }
       }}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
     >
-      <div className="pointer-events-none absolute inset-x-4 top-4 flex items-center justify-between gap-4">
+      <div className="pointer-events-none absolute inset-x-4 top-[max(env(safe-area-inset-top),1rem)] z-10 flex items-center justify-between gap-4">
         {canNavigate && navigation ? (
           <p
             className="rounded-full bg-white/10 px-3 py-1 text-sm font-medium tabular-nums text-white"
@@ -152,14 +151,17 @@ export function Lightbox({ open, src, alt, onClose, navigation }: LightboxProps)
         ) : (
           <span />
         )}
+        <div className="pointer-events-auto flex items-center gap-2">
+        {action}
         <button
           type="button"
-          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70"
           onClick={onClose}
           aria-label={t("Close image")}
         >
           <X className="h-5 w-5" />
         </button>
+        </div>
       </div>
 
       {canNavigate && navigation ? (
@@ -185,15 +187,20 @@ export function Lightbox({ open, src, alt, onClose, navigation }: LightboxProps)
 
       <figure className="max-h-full max-w-full rounded-2xl border border-white/10 bg-black/20 p-2 transition duration-300 ease-out starting:opacity-0 motion-safe:starting:scale-95 short:border-0 short:bg-transparent short:p-0">
         {shownSrc ? (
+          <div ref={photoRef} className={cn("will-change-transform", zoomed ? "cursor-grab" : "cursor-zoom-in")}>
           <Image
             key={shownSrc}
-            src={shownSrc}
+            // The same picture with more detail: swap it in place, without a fade.
+            src={showsDetail ? detailSrc : shownSrc}
+            style={showsDetail && detail ? { width: detail.width, height: detail.height } : undefined}
+            draggable={false}
             alt={alt ?? t("Expanded image")}
             width={1600}
             height={1200}
             className="max-h-[calc(100dvh-9rem)] w-auto max-w-full rounded-xl object-contain transition-opacity duration-200 starting:opacity-0 short:max-h-[calc(100dvh-1.5rem)]"
             unoptimized
           />
+          </div>
         ) : (
           <p className="px-6 py-12 text-center text-sm text-panel-muted-foreground">
             {t("Loading image...")}

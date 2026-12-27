@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.catalogue_queries import (
+    cover_image_id,
     image_count,
     matches_text,
     primary_image_id,
@@ -111,6 +112,7 @@ def list_starred_collections(
             Collection,
             func.coalesce(item_counts.c.item_count, 0),
             func.coalesce(star_counts.c.star_count, 0),
+            cover_image_id(),
         )
         .join(Collection, CollectionStar.collection_id == Collection.id)
         .outerjoin(item_counts, item_counts.c.collection_id == Collection.id)
@@ -132,7 +134,7 @@ def list_starred_collections(
     ).all()
 
     results: list[StarredCollectionResponse] = []
-    for starred_at, collection, item_count, star_count in rows:
+    for starred_at, collection, item_count, star_count, cover_id in rows:
         target_path = catalogue_path(collection.id, owned=collection.owner_id == current_user.id)
         results.append(
             StarredCollectionResponse(
@@ -142,6 +144,7 @@ def list_starred_collections(
                 is_public=collection.is_public,
                 item_count=item_count,
                 star_count=star_count,
+                cover_image_id=cover_id,
                 starred_at=starred_at,
                 target_path=target_path,
                 created_at=collection.created_at,

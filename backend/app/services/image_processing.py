@@ -97,11 +97,13 @@ def _resize_image(image: Image.Image, max_size: int) -> Image.Image:
     return resized
 
 
-def _encode_jpeg(image: Image.Image, quality: int | None = None) -> bytes:
+def _encode_jpeg(
+    image: Image.Image, quality: int | None = None, *, progressive: bool = True
+) -> bytes:
     if quality is None:
         quality = get_settings().image_jpeg_quality
     buffer = BytesIO()
-    image.save(buffer, format="JPEG", quality=quality, optimize=True, progressive=True)
+    image.save(buffer, format="JPEG", quality=quality, optimize=True, progressive=progressive)
     return buffer.getvalue()
 
 
@@ -112,20 +114,21 @@ def build_variant_filename(image_id: int | str, variant: str) -> str:
 
 
 def generate_image_variants(data: bytes) -> ProcessedImageVariants:
-    variants: dict[str, bytes] = {}
     encoded: dict[int, bytes] = {}
-    with _open_image(data) as image:
-        longest = max(image.size)
-        for variant, limit in variant_max_sizes().items():
-            size = min(limit or longest, longest)
-            if size not in encoded:
-                if size == longest:
-                    encoded[size] = _encode_jpeg(image)
-                else:
-                    with _resize_image(image, size) as resized:
-                        encoded[size] = _encode_jpeg(resized)
-            variants[variant] = encoded[size]
-    return ProcessedImageVariants(variants)
+    image = _open_image(data)
+    longest = max(image.size)
+    sizes = {
+        variant: min(limit or longest, longest) for variant, limit in variant_max_sizes().items()
+    }
+    # Largest first: each smaller size starts from the previous one, which has far
+    # fewer pixels to read than the upload itself.
+    for size in sorted(set(sizes.values()), reverse=True):
+        if size < longest:
+            image = _resize_image(image, size)
+        # Progressive encoding takes twice as long at full size and only helps
+        # the previews, which people watch loading.
+        encoded[size] = _encode_jpeg(image, progressive=size < longest)
+    return ProcessedImageVariants({variant: encoded[size] for variant, size in sizes.items()})
 
 
 def generate_image_variant(data: bytes, variant: str) -> bytes:

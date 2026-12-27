@@ -9,7 +9,8 @@ export default function AppLayout({
 }) {
   return (
     <AuthGuard>
-      <AppShell>{children}<UploadQueueSync /></AppShell>
+      <AppShell>{children}</AppShell>
+      <UploadQueueSync />
     </AuthGuard>
   );
 }

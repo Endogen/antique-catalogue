@@ -20,6 +20,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { collectionApi, type CollectionResponse } from "@/lib/api";
+import { CollectionCover } from "@/components/collection-cover";
+import { CardSkeletons } from "@/components/ui/skeleton";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { Card, EmptyState } from "@/components/ui/card";
@@ -92,7 +94,7 @@ export default function CollectionsPage() {
           <SectionHeading as="h1" size="xl" className="mt-4">
             {t("Curate and organize your archive.")}
           </SectionHeading>
-          <p className="mt-3 max-w-2xl text-sm text-muted-strong">
+          <p className="mt-3 hidden max-w-2xl text-sm text-muted-strong sm:block">
             {t(
               "Build collections for every category of antique, then capture metadata, imagery, and provenance in one focused workspace."
             )}
@@ -108,7 +110,7 @@ export default function CollectionsPage() {
           <CollectionArchive className="grow px-3 sm:grow-0 sm:px-4" />
           <Button
             variant="outline"
-            className="w-10 px-0"
+            className="hidden w-10 px-0 sm:inline-flex"
             onClick={() => loadCollections()}
             aria-label={t("Refresh")}
             title={t("Refresh")}
@@ -118,48 +120,48 @@ export default function CollectionsPage() {
         </div>
       </header>
 
-      <section className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-        <div className="rounded-2xl border border-border bg-card/80 p-4 shadow-xs sm:p-5">
-          <Eyebrow tone="subtle">
+      <section className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-4">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card/80 px-4 py-3 shadow-xs sm:block sm:p-5">
+          <Eyebrow tone="subtle" className="tracking-wide sm:tracking-[0.3em]">
             {t("Total items")}
           </Eyebrow>
-          <p className="mt-3 text-3xl font-semibold text-foreground sm:mt-4">
+          <p className="text-xl font-semibold tabular-nums text-foreground sm:mt-4 sm:text-3xl">
             {totalItems}
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 hidden text-sm text-muted-foreground sm:block">
             {t("Catalogued across your collections.")}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card/80 p-4 shadow-xs sm:p-5">
-          <Eyebrow tone="subtle">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card/80 px-4 py-3 shadow-xs sm:block sm:p-5">
+          <Eyebrow tone="subtle" className="tracking-wide sm:tracking-[0.3em]">
             {t("Total collections")}
           </Eyebrow>
-          <p className="mt-3 text-3xl font-semibold text-foreground sm:mt-4">
+          <p className="text-xl font-semibold tabular-nums text-foreground sm:mt-4 sm:text-3xl">
             {totalCount}
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 hidden text-sm text-muted-foreground sm:block">
             {t("All archives in your studio.")}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card/80 p-4 shadow-xs sm:p-5">
-          <Eyebrow tone="subtle">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card/80 px-4 py-3 shadow-xs sm:block sm:p-5">
+          <Eyebrow tone="subtle" className="tracking-wide sm:tracking-[0.3em]">
             {t("Public collections")}
           </Eyebrow>
-          <p className="mt-3 text-3xl font-semibold text-foreground sm:mt-4">
+          <p className="text-xl font-semibold tabular-nums text-foreground sm:mt-4 sm:text-3xl">
             {publicCount}
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 hidden text-sm text-muted-foreground sm:block">
             {t("Visible in the public directory.")}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card/80 p-4 shadow-xs sm:p-5">
-          <Eyebrow tone="subtle">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card/80 px-4 py-3 shadow-xs sm:block sm:p-5">
+          <Eyebrow tone="subtle" className="tracking-wide sm:tracking-[0.3em]">
             {t("Private collections")}
           </Eyebrow>
-          <p className="mt-3 text-3xl font-semibold text-foreground sm:mt-4">
+          <p className="text-xl font-semibold tabular-nums text-foreground sm:mt-4 sm:text-3xl">
             {privateCount}
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 hidden text-sm text-muted-foreground sm:block">
             {t("Internal research and drafts.")}
           </p>
         </div>
@@ -184,10 +186,7 @@ export default function CollectionsPage() {
         </div>
 
         {state.status === "loading" ? (
-          <EmptyState
-            aria-busy="true">
-            {t("Loading your collections...")}
-          </EmptyState>
+          <CardSkeletons label={t("Loading your collections...")} className="sm:grid-cols-1 lg:grid-cols-2" />
         ) : state.status === "error" ? (
           <Alert className="rounded-3xl p-6">
             <p className="text-sm font-medium text-destructive">
@@ -237,7 +236,7 @@ export default function CollectionsPage() {
             </div>
           </Card>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 stagger lg:grid-cols-2">
             {state.data.map((collection) => {
               const meta = getVisibilityMeta(collection);
               const itemCount = collection.item_count ?? 0;
@@ -245,30 +244,34 @@ export default function CollectionsPage() {
               return (
                 <Card
                   key={collection.id}
-                  className="transition hover:-translate-y-0.5 hover:shadow-md">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  padding="none"
+                  className="flex flex-col overflow-hidden transition duration-300 hover:-translate-y-0.5 hover:shadow-md">
+                  <CollectionCover href={`/collections/${collection.id}`} imageId={collection.cover_image_id} className="aspect-[4/3] sm:aspect-[16/10]">
                     <span
-                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${meta.className}`}
+                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium shadow-xs ${meta.className}`}
                     >
                       <meta.Icon className="h-3.5 w-3.5" />
                       {meta.label}
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                  </CollectionCover>
+                  <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h3 className="min-w-0 text-xl font-semibold text-foreground">
+                      {collection.name}
+                    </h3>
+                    <span className="shrink-0 text-xs text-muted-foreground">
                       {t("Updated {date}", {
                         date: formatDate(collection.updated_at, locale)
                       })}
                     </span>
                   </div>
-                  <h3 className="mt-4 text-xl font-semibold text-foreground">
-                    {collection.name}
-                  </h3>
                   <p className="mt-2 text-sm text-muted-strong">
                     {collection.description ??
                       t(
                         "Add a description to capture the story behind this collection."
                       )}
                   </p>
-                  <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-5">
                     <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                       <div className="flex items-center gap-2">
                         <CalendarDays className="h-4 w-4 text-brand" />
@@ -297,6 +300,7 @@ export default function CollectionsPage() {
                         </Link>
                       </Button>
                     </div>
+                  </div>
                   </div>
                 </Card>
               );

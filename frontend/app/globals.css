@@ -69,6 +69,14 @@
 
   /* Entrance for content that is on screen at first paint (hero, featured). */
   --animate-rise: rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* A photo or page appearing. Opacity only, so it is safe with reduced motion. */
+  --animate-fade: fade 260ms ease-out backwards;
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
 
   @keyframes rise {
     from {
@@ -244,6 +252,40 @@
 
 .font-display {
   font-family: var(--font-display), "Playfair Display", "Times New Roman", serif;
+}
+
+/* Room taken by the phone navigation, for everything that sits at the bottom. */
+:root {
+  --bottom-bar: 0px;
+}
+
+@media (width < 64rem) {
+  :root:has([data-bottom-nav]:not([inert])) {
+    --bottom-bar: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* A phone held sideways: keep clear of the camera notch. */
+body {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+/* Lists arrive one card after another. Later pages of a list appear at once. */
+@utility stagger {
+  & > * {
+    --rise-from: 0.75rem;
+    animation: rise 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  & > :nth-child(2) { animation-delay: 45ms; }
+  & > :nth-child(3) { animation-delay: 90ms; }
+  & > :nth-child(4) { animation-delay: 135ms; }
+  & > :nth-child(5) { animation-delay: 180ms; }
+  & > :nth-child(6) { animation-delay: 225ms; }
+  & > :nth-child(7) { animation-delay: 270ms; }
+  & > :nth-child(8) { animation-delay: 315ms; }
+  @media (prefers-reduced-motion: reduce) {
+    & > * { --rise-from: 0; }
+  }
 }
 
 /* Disable transitions while the theme swaps so the whole page doesn't animate. */

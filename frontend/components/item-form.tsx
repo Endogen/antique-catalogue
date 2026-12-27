@@ -634,7 +634,7 @@ export function ItemForm({
   // Save is in reach from every field; they come to rest at the end of the
   // card, whose padding the negative margins span.
   const actions = (
-    <div className="sticky bottom-0 z-10 -mx-6 -mb-6 flex items-center justify-end gap-3 rounded-b-3xl border-t border-border bg-card/95 px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm *:grow sm:*:grow-0">
+    <div className="sticky bottom-(--bottom-bar) z-10 -mx-6 -mb-6 flex items-center justify-end gap-3 rounded-b-3xl border-t border-border bg-card/95 px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm *:grow sm:*:grow-0">
       {secondaryAction}
       <Button type="submit" disabled={isSubmitting}>
         {isSubmitting ? submitPendingLabel ?? t("Saving...") : submitLabel}

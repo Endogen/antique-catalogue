@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, CloudUpload } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
-import { discardUpload, listUploads, scheduleUpload, type UploadJob } from "@/lib/upload-queue";
+import { clearFinishedUploads, discardUpload, listUploads, scheduleUpload, type UploadJob } from "@/lib/upload-queue";
 import { cn } from "@/lib/utils";
 
 /** This user's queued photos, kept in sync with the on-device queue. */
@@ -95,6 +95,7 @@ export function UploadQueueButton({ className }: { className?: string }) {
     </button>
     {open && <div className="absolute right-0 top-full z-50 mt-2 max-h-[65vh] w-80 max-w-[calc(100vw-2rem)] origin-top-right overflow-y-auto rounded-2xl border border-border bg-card p-4 text-left shadow-xl transition duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1 motion-safe:starting:scale-95">
       <p className="mb-3 text-sm text-muted-strong">{t("Photos resume on this device after reconnecting or reopening the app.")}</p>
+      {jobs.filter(job => job.state === "done").length > 1 && <Button size="sm" variant="outline" className="mb-3" onClick={() => void clearFinishedUploads(jobs[0].owner)}>{t("Clear finished")}</Button>}
       {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
       {jobs.map(job => <div key={job.id} className="space-y-2 border-t py-3 text-sm">
         <p className="break-all font-medium">{job.filename}</p>

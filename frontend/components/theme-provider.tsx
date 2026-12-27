@@ -68,6 +68,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   React.useEffect(() => {
+    // Matches --background, so the phone's status bar blends into the page.
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", theme === "dark" ? "#0c0a09" : "#fafaf9");
+  }, [theme]);
+
+  React.useEffect(() => {
     if (preference !== "system") {
       return;
     }

@@ -27,6 +27,7 @@ import {
   type CollectionResponse,
   type PublicProfileResponse
 } from "@/lib/api";
+import { CollectionCover } from "@/components/collection-cover";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { Card, EmptyState } from "@/components/ui/card";
@@ -257,12 +258,13 @@ export default function PublicProfilePage() {
                   {t("No collections available yet.")}
                 </p>
               ) : (
-                <div className="mt-6 grid gap-4 md:grid-cols-2">
+                <div className="mt-6 grid gap-4 stagger md:grid-cols-2">
                   {filteredCollections.map((collection) => (
                     <div
                       key={collection.id}
-                      className="rounded-2xl border border-border bg-card/90 p-4 shadow-xs"
+                      className="overflow-hidden rounded-2xl border border-border bg-card/90 p-4 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:shadow-md"
                     >
+                      <CollectionCover href={`/explore/${collection.id}`} imageId={collection.cover_image_id} className="-mx-4 -mt-4 mb-4 aspect-[16/10]" />
                       <h3 className="text-base font-semibold text-foreground">
                         {collection.name}
                       </h3>

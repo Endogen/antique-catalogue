@@ -1,6 +1,6 @@
 "use client";
 
-import { apiRequest, authApi, getAccessToken } from "@/lib/api";
+import { apiRequest, getAccessToken } from "@/lib/api";
 import { prepareImageForUpload } from "@/lib/image-resize";
 import { createUuid } from "@/lib/uuid";
 import type { ItemImageResponse, SpeedCaptureNewResponse } from "@/lib/api";
@@ -40,6 +40,53 @@ export const listUploads = async () => {
 const get = (id: string) => access("readonly", store => store.get(id)) as Promise<UploadJob | undefined>;
 async function save(job: UploadJob) { await access("readwrite", store => store.put(job)); changed(); }
 
+/** The signed-in account. Only partitions local storage; the server checks every transfer. */
+const currentOwner = (): number | null => {
+  try {
+    const owner = Number(JSON.parse(atob(getAccessToken()!.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub);
+    return Number.isSafeInteger(owner) && owner > 0 ? owner : null;
+  } catch { return null; }
+};
+
+/** Removes finished entries. One that another photo still needs to find its item stays. */
+export async function clearFinishedUploads(owner: number, keep = 0) {
+  const jobs = await listUploads();
+  const parents = new Set(jobs.filter(job => job.state !== "done" && !job.target.item_id).map(job => job.parentUploadId));
+  const finished = jobs.filter(job => job.owner === owner && job.state === "done" && !parents.has(job.id));
+  const removed = finished.slice(0, Math.max(0, finished.length - keep));
+  if (!removed.length) return;
+  const db = await database();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction("uploads", "readwrite");
+    removed.forEach(job => transaction.objectStore("uploads").delete(job.id));
+    transaction.oncomplete = () => { db.close(); resolve(); };
+    transaction.onabort = () => { db.close(); reject(transaction.error); };
+  });
+  changed();
+}
+
+// Shrinking a photo takes a phone about as long as sending it. One photo is
+// prepared ahead while the previous one is sent, never more: a decoded camera
+// photo needs some 50 MB of memory.
+const prepared = new Map<string, Promise<File>>();
+let preparing: Promise<unknown> = Promise.resolve();
+const prepare = (id: string): Promise<File> => {
+  const existing = prepared.get(id);
+  if (existing) return existing;
+  const next = preparing.then(async () => {
+    const job = await get(id);
+    if (!job) throw new Error("Upload not found on this device.");
+    const file = new File([job.file], job.filename, { type: job.file.type });
+    return job.needsPreparation ? prepareImageForUpload(file) : file;
+  });
+  preparing = next.catch(() => {});
+  prepared.set(id, next);
+  return next;
+};
+
+/** A failure is dropped here and resurfaces when that photo's own turn comes. */
+const prepareAhead = (id: string) => void prepare(id).catch(() => prepared.delete(id));
+
 export async function discardUpload(job: UploadJob) {
   if (active.has(job.id)) throw new Error("Wait for the current attempt to finish.");
   if ((await listUploads()).some(child => child.parentUploadId === job.id && !child.target.item_id && child.state !== "done")) {
@@ -49,6 +96,7 @@ export async function discardUpload(job: UploadJob) {
     try { await apiRequest(`/uploads/${job.id}`, { method: "DELETE" }); }
     catch (error) { if ((error as { status?: number }).status !== 404) throw error; }
   }
+  prepared.delete(job.id);
   await access("readwrite", store => store.delete(job.id)); changed();
 }
 
@@ -60,7 +108,7 @@ export function resumeUpload(id: string): Promise<UploadResult> {
     if (!job) throw new Error("Upload not found on this device.");
     if (job.result) return job.result;
     try {
-      if ((await authApi.me()).id !== job.owner) throw new Error("Sign in to the account that queued this photo.");
+      if (currentOwner() !== job.owner) throw new Error("Sign in to the account that queued this photo.");
       job.state = "uploading"; job.error = undefined; await save(job);
       if (job.parentUploadId && !job.target.item_id) {
         const parent = await get(job.parentUploadId);
@@ -72,15 +120,15 @@ export function resumeUpload(id: string): Promise<UploadResult> {
         await save(job);
       }
       if (job.needsPreparation) {
-        const prepared = await prepareImageForUpload(new File([job.file], job.filename, { type: job.file.type }));
-        job.file = prepared; job.filename = prepared.name; job.size = prepared.size;
+        const file = await prepare(id);
+        job.file = file; job.filename = file.name; job.size = file.size;
         job.needsPreparation = false;
         await save(job);
       }
       let receipt = await apiRequest<Receipt>("/uploads", { method: "POST", body: {
         id: job.id, target: job.target, filename: job.filename, size: job.size,
       } });
-      job.received = receipt.received; await save(job);
+      if (job.received !== receipt.received) { job.received = receipt.received; await save(job); }
       while (!receipt.result && job.received < job.size) {
         receipt = await apiRequest<Receipt>(`/uploads/${job.id}?offset=${job.received}`, {
           method: "PUT", headers: { "Content-Type": "application/octet-stream" },
@@ -104,7 +152,7 @@ export function resumeUpload(id: string): Promise<UploadResult> {
   const promise: Promise<UploadResult> = (async () => {
     if (navigator.locks) return await navigator.locks.request(`antique-upload-${id}`, execute);
     return execute();
-  })().finally(() => { active.delete(id); });
+  })().finally(() => { active.delete(id); prepared.delete(id); });
   active.set(id, promise);
   return promise;
 }
@@ -115,20 +163,24 @@ export function validatePhoto(original: File): void {
   }
 }
 
-type PhotoSelection = { target: UploadTarget; file: File; id?: string; parentUploadId?: string };
+type PhotoSelection = {
+  target: UploadTarget; file: File; id?: string; parentUploadId?: string;
+  /** Already at upload size, such as a frame from the in-page camera. */
+  prepared?: boolean;
+};
+
+/** Finished uploads kept in the list, so a long session does not slow it down. */
+const KEEP_FINISHED = 20;
 
 /** Commit the entire selection before starting any decoding or network work. */
 export async function enqueuePhotos(selections: PhotoSelection[]): Promise<string[]> {
   if (!selections.length) return [];
   selections.forEach(({ file }) => validatePhoto(file));
-  // Decode only to partition local storage; the server validates every transfer.
-  let owner: number;
-  try { owner = Number(JSON.parse(atob(getAccessToken()!.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub); }
-  catch { throw new Error("Sign in before selecting photos."); }
-  if (!Number.isSafeInteger(owner) || owner < 1) throw new Error("Sign in before selecting photos.");
-  const jobs: UploadJob[] = selections.map(({ target, file, id, parentUploadId }) => ({
+  const owner = currentOwner();
+  if (owner === null) throw new Error("Sign in before selecting photos.");
+  const jobs: UploadJob[] = selections.map(({ target, file, id, parentUploadId, prepared: ready }) => ({
     id: id ?? createUuid(), owner, target, file, filename: file.name, size: file.size,
-    received: 0, state: "queued", needsPreparation: true, parentUploadId
+    received: 0, state: "queued", needsPreparation: !ready, parentUploadId
   }));
   const db = await database();
   await new Promise<void>((resolve, reject) => {
@@ -153,26 +205,34 @@ export async function enqueuePhotos(selections: PhotoSelection[]): Promise<strin
     transaction.onabort = () => { db.close(); reject(new Error(error)); };
   });
   changed();
+  void clearFinishedUploads(owner, KEEP_FINISHED).catch(() => {});
   void navigator.storage?.persist?.().catch(() => false);
   return jobs.map(job => job.id);
 }
 
 export async function enqueuePhoto(
-  target: UploadTarget, file: File, options: { id?: string; parentUploadId?: string } = {}
+  target: UploadTarget, file: File, options: { id?: string; parentUploadId?: string; prepared?: boolean } = {}
 ): Promise<string> {
   return (await enqueuePhotos([{ target, file, ...options }]))[0];
 }
 
 let uploadChain: Promise<unknown> = Promise.resolve();
 const scheduled = new Map<string, Promise<UploadResult>>();
+const waiting: string[] = [];
 
 /** Shared network sequencing; persistence never waits for this chain. */
 export function scheduleUpload(id: string): Promise<UploadResult> {
   const existing = scheduled.get(id);
   if (existing) return existing;
-  const promise = uploadChain.catch(() => {}).then(() => resumeUpload(id))
-    .finally(() => scheduled.delete(id));
+  waiting.push(id);
+  const promise = uploadChain.catch(() => {}).then(() => {
+    waiting.splice(waiting.indexOf(id), 1);
+    const upload = resumeUpload(id);
+    if (waiting[0]) prepareAhead(waiting[0]);
+    return upload;
+  }).finally(() => scheduled.delete(id));
   scheduled.set(id, promise);
   uploadChain = promise.catch(() => {});
+  if (waiting.length === 1 && scheduled.size > 1) prepareAhead(id);
   return promise;
 }

@@ -336,3 +336,127 @@ def test_avatars_are_revalidated(client, factory):
     )
     assert saved.status_code == 200
     assert client.get(f"/avatars/{uid}/medium.jpg").headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize("route", ["item", "capture-new", "capture-add", "resumable"])
+def test_photos_are_resized_before_taking_the_write_lock(client, factory, route):
+    from app.api import photo_uploads
+
+    _, headers = sign_in(client, factory)
+    cid = client.post("/collections", headers=headers, json={"name": "Clocks"}).json()["id"]
+    photo = _image_payload()
+    files = {"file": ("clock.png", photo, "image/png")}
+    if route == "item":
+        item = client.post(f"/collections/{cid}/items", headers=headers, json={"name": "Clock"})
+        request = {"url": f"/items/{item.json()['id']}/images", "files": files}
+    elif route == "resumable":
+        key = str(uuid4())
+        target = {"mode": "capture-new", "collection_id": cid}
+        start = {"id": key, "target": target, "filename": "clock.png", "size": len(photo)}
+        assert client.post("/uploads", headers=headers, json=start).status_code == 200
+        client.put(f"/uploads/{key}?offset=0", headers=headers, content=photo)
+        request = {"url": f"/uploads/{key}/complete"}
+    else:
+        request = {"url": f"/speed-capture/{cid}/new", "files": files}
+        if route == "capture-add":
+            draft = client.post(headers=headers, **request).json()["item_id"]
+            request["url"] = f"/speed-capture/{cid}/items/{draft}/add"
+
+    resize = photo_uploads.generate_image_variants
+
+    def resize_while_others_write(payload):
+        write_elsewhere(factory)
+        return resize(payload)
+
+    with patch.object(photo_uploads, "generate_image_variants", resize_while_others_write):
+        response = client.post(headers=headers, **request)
+    assert response.status_code in (200, 201), response.text
+
+
+def test_a_photo_for_an_item_deleted_meanwhile_is_not_found(client, factory):
+    from app.api import photo_uploads
+
+    _, headers = sign_in(client, factory)
+    cid = client.post("/collections", headers=headers, json={"name": "Clocks"}).json()["id"]
+    item = client.post(f"/collections/{cid}/items", headers=headers, json={"name": "Clock"}).json()
+    resize = photo_uploads.generate_image_variants
+
+    def delete_meanwhile(payload):
+        deleted = client.delete(f"/collections/{cid}/items/{item['id']}", headers=headers)
+        assert deleted.status_code == 200
+        return resize(payload)
+
+    with patch.object(photo_uploads, "generate_image_variants", delete_meanwhile):
+        response = client.post(
+            f"/items/{item['id']}/images",
+            headers=headers,
+            files={"file": ("clock.png", _image_payload(), "image/png")},
+        )
+    assert response.status_code == 404
+
+
+def test_collections_show_a_cover_without_revealing_drafts(client, factory):
+    uid, headers = sign_in(client, factory)
+    cid = client.post(
+        "/collections", headers=headers, json={"name": "Clocks", "is_public": True}
+    ).json()["id"]
+    username = client.get("/profiles/me", headers=headers).json()["username"]
+    client.post(f"/stars/collections/{cid}", headers=headers)
+    photo = {"file": ("clock.png", _image_payload(), "image/png")}
+
+    def covers():
+        listed = [
+            client.get(path, headers=headers).json()[0]["cover_image_id"]
+            for path in (
+                "/collections",
+                "/public/collections",
+                f"/profiles/{username}/collections",
+                "/stars/collections",
+            )
+        ]
+        single = [
+            client.get(path, headers=headers).json()["cover_image_id"]
+            for path in (f"/collections/{cid}", f"/public/collections/{cid}")
+        ]
+        assert len(set(listed + single)) == 1
+        return listed[0]
+
+    client.post(f"/speed-capture/{cid}/new", headers=headers, files=photo)
+    assert covers() is None
+    images = []
+    for name, highlight in (("Spotlight", True), ("Newest", False)):
+        body = {"name": name, "is_highlight": highlight}
+        item = client.post(f"/collections/{cid}/items", headers=headers, json=body).json()
+        for _ in range(2):
+            images.append(
+                client.post(f"/items/{item['id']}/images", headers=headers, files=photo).json()
+            )
+    assert covers() == images[0]["id"]
+    client.patch(
+        f"/collections/{cid}/items/{images[0]['item_id']}",
+        headers=headers,
+        json={"is_highlight": False},
+    )
+    assert covers() == images[2]["id"]
+
+
+def test_unchanged_public_photos_are_not_sent_again(client, factory):
+    _, headers = sign_in(client, factory)
+    cid = client.post(
+        "/collections", headers=headers, json={"name": "Clocks", "is_public": True}
+    ).json()["id"]
+    item = client.post(f"/collections/{cid}/items", headers=headers, json={"name": "Clock"}).json()
+    image = client.post(
+        f"/items/{item['id']}/images",
+        headers=headers,
+        files={"file": ("clock.png", _image_payload(), "image/png")},
+    ).json()
+    url = f"/images/{image['id']}/thumb.jpg"
+    first = client.get(url)
+    again = client.get(url, headers={"If-None-Match": first.headers["etag"]})
+    assert (again.status_code, again.content) == (304, b"")
+    assert client.get(url, headers={"If-None-Match": '"other"'}).status_code == 200
+    # Access is still checked first.
+    client.patch(f"/collections/{cid}", headers=headers, json={"is_public": False})
+    denied = client.get(url, headers={"If-None-Match": first.headers["etag"]})
+    assert denied.status_code in (403, 404)

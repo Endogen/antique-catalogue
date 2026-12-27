@@ -20,6 +20,8 @@ import {
   isApiError,
   starsApi
 } from "@/lib/api";
+import { CollectionCover } from "@/components/collection-cover";
+import { itemGridClassName, ItemLayoutToggle, useItemLayout } from "@/components/item-layout";
 import { queryKeys } from "@/lib/query-keys";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
@@ -48,6 +50,7 @@ const formatDate = (value: string | null | undefined, locale: string) => {
 
 export default function StarsPage() {
   const { t, tc, locale } = useI18n();
+  const [layout, setLayout] = useItemLayout();
   const [query, setQuery] = React.useState("");
   const [activeTab, setActiveTab] = React.useState<StarsTab>("collections");
   const term = useDebouncedValue(query).trim();
@@ -107,7 +110,7 @@ export default function StarsPage() {
           </div>
           <Button
             variant="outline"
-            className="w-10 px-0"
+            className="hidden w-10 px-0 sm:inline-flex"
             onClick={refresh}
             aria-label={t("Refresh")}
             title={t("Refresh")}
@@ -189,9 +192,12 @@ export default function StarsPage() {
                 {t("Items")}
               </button>
             </div>
-            <span className="text-xs text-muted-foreground">
-              {t("{count} total", { count: activeTabCount })}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-muted-foreground">
+                {t("{count} total", { count: activeTabCount })}
+              </span>
+              {activeTab === "items" ? <ItemLayoutToggle layout={layout} onChange={setLayout} /> : null}
+            </div>
           </div>
 
           {activeTab === "collections" ? (
@@ -200,12 +206,13 @@ export default function StarsPage() {
                 {t("No starred collections match this search.")}
               </EmptyState>
             ) : (
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid gap-4 stagger lg:grid-cols-2">
                 {state.collections.map((collection) => (
                   <div
                     key={collection.id}
-                    className="rounded-2xl border border-border bg-card/90 p-4 shadow-xs"
+                    className="overflow-hidden rounded-2xl border border-border bg-card/90 p-4 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:shadow-md"
                   >
+                    <CollectionCover href={collection.target_path} imageId={collection.cover_image_id} className="-mx-4 -mt-4 mb-4 aspect-[16/10]" />
                     <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
                         <Folder className="h-3.5 w-3.5 text-brand" />
@@ -253,7 +260,7 @@ export default function StarsPage() {
               {t("No starred items match this search.")}
             </EmptyState>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className={itemGridClassName(layout)}>
               {state.items.map((item) => {
                 const imageCount = item.image_count ?? 0;
                 const imageLabel =
@@ -289,6 +296,7 @@ export default function StarsPage() {
                     isHighlighted={item.is_highlight}
                     highlightClassName={highlightCardClass}
                     openLabel={t("Open")}
+                    layout={layout}
                   />
                 );
               })}

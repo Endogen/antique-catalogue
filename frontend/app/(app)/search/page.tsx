@@ -12,6 +12,8 @@ import { Card, EmptyState } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
 import { imageApi, searchApi } from "@/lib/api";
+import { itemGridClassName, ItemLayoutToggle, useItemLayout } from "@/components/item-layout";
+import { CardSkeletons } from "@/components/ui/skeleton";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 
@@ -65,6 +67,8 @@ function SearchContent() {
     router.push(`/search?query=${encodeURIComponent(next)}`);
   };
 
+  const [layout, setLayout] = useItemLayout();
+
   const handleRefresh = () => {
     if (term) {
       void query.refetch();
@@ -88,7 +92,7 @@ function SearchContent() {
           </div>
           <Button
             variant="outline"
-            className="w-10 px-0"
+            className="hidden w-10 px-0 sm:inline-flex"
             onClick={handleRefresh}
             aria-label={t("Refresh")}
             title={t("Refresh")}
@@ -119,7 +123,7 @@ function SearchContent() {
       {state.status === "idle" ? (
         <EmptyState>{t("Enter a search term to see matching items.")}</EmptyState>
       ) : state.status === "loading" ? (
-        <EmptyState aria-busy="true">{t("Searching items...")}</EmptyState>
+        <CardSkeletons label={t("Searching items...")} className={layout === "gallery" ? "grid-cols-2 sm:grid-cols-3" : undefined} />
       ) : state.status === "error" ? (
         <Alert className="rounded-3xl p-6">
           {t(state.error ?? "We couldn't load search results.")}
@@ -137,11 +141,14 @@ function SearchContent() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <Eyebrow>{t("Results")}</Eyebrow>
-            <span className="text-xs text-muted-foreground">
-              {tc(state.data.length, "{count} item found", "{count} items found")}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-muted-foreground">
+                {tc(state.data.length, "{count} item found", "{count} items found")}
+              </span>
+              <ItemLayoutToggle layout={layout} onChange={setLayout} />
+            </div>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className={itemGridClassName(layout)}>
             {state.data.map((item) => {
               const imageId = item.primary_image_id ?? null;
               const imageCount = item.image_count ?? 0;
@@ -167,6 +174,7 @@ function SearchContent() {
                   isHighlighted={item.is_highlight}
                   highlightClassName={highlightCardClass}
                   openLabel={t("Open")}
+                  layout={layout}
                 />
               );
             })}

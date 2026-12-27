@@ -8,6 +8,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   CalendarDays,
+  Camera,
   FileEdit,
   Plus,
   RefreshCcw,
@@ -41,6 +42,8 @@ import {
   type FieldDefinitionResponse,
   type ItemResponse
 } from "@/lib/api";
+import { itemGridClassName, ItemLayoutToggle, useItemLayout } from "@/components/item-layout";
+import { CardSkeletons } from "@/components/ui/skeleton";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -140,6 +143,7 @@ export default function CollectionDetailPage() {
   const loadFields = React.useCallback(() => {
     void refetchFields();
   }, [refetchFields]);
+  const [layout, setLayout] = useItemLayout();
   const [search, setSearch] = React.useState("");
   const [sort, setSort] = React.useState("-created_at");
   const [filters, setFilters] = React.useState<FilterEntry[]>([]);
@@ -420,8 +424,8 @@ export default function CollectionDetailPage() {
   const hasFilters = Boolean(debouncedSearch || filters.length);
 
   return (
-    <div className="space-y-8">
-      <header className="flex flex-wrap items-start justify-between gap-6">
+    <div className="space-y-6 lg:space-y-8">
+      <header className="flex flex-wrap items-start justify-between gap-4 lg:gap-6">
         <div className="space-y-3">
           <Button variant="ghost" size="sm" className="-ml-3" asChild>
             <Link href="/collections">
@@ -430,17 +434,39 @@ export default function CollectionDetailPage() {
             </Link>
           </Button>
           <div>
-            <Eyebrow tone="brand" spacing="wide">
+            <Eyebrow tone="brand" spacing="wide" className="hidden lg:block">
               {t("Collection overview")}
             </Eyebrow>
-            <SectionHeading as="h1" size="xl" className="mt-4">
+            <SectionHeading as="h1" size="xl" className="lg:mt-4">
               {collectionState.status === "ready" && collectionState.data
                 ? collectionState.data.name
                 : t("Review collection items")}
             </SectionHeading>
-            <p className="mt-3 max-w-2xl text-sm text-muted-strong">
+            <p className="mt-3 hidden max-w-2xl text-sm text-muted-strong lg:block">
               {t("Search, filter, and organize the items in this collection.")}
             </p>
+            {/* The detail cards below are for wide screens. On a phone they would
+                push the items out of sight, so this line stands in for them. */}
+            {collectionState.status === "ready" && collectionState.data ? (
+              <div className="space-y-2 lg:hidden">
+                {collectionState.data.description ? (
+                  <p className="mt-2 text-sm text-muted-strong">{collectionState.data.description}</p>
+                ) : null}
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span className={collectionState.data.is_public ? "font-medium text-success" : "font-medium text-brand"}>
+                    {collectionState.data.is_public ? t("Public") : t("Private")}
+                  </span>
+                  <span>{tc(collectionState.data.item_count ?? 0, "{count} item", "{count} items")}</span>
+                  <span>{tc(collectionState.data.star_count ?? 0, "{count} star", "{count} stars")}</span>
+                  <Link href={`/collections/${collectionId}/settings`} className="font-medium text-foreground underline underline-offset-4">
+                    {t("Collection settings")}
+                  </Link>
+                </p>
+              </div>
+            ) : null}
+            {collectionStarError ? (
+              <p className="mt-3 text-sm text-destructive">{t(collectionStarError)}</p>
+            ) : null}
           </div>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:gap-3">
@@ -448,6 +474,12 @@ export default function CollectionDetailPage() {
             <Link href={`/collections/${collectionId}/items/new`}>
               <Plus className="h-4 w-4" />
               {t("Add item")}
+            </Link>
+          </Button>
+          <Button variant="outline" className="grow px-3 sm:grow-0 sm:px-4" asChild>
+            <Link href={`/speed-capture?collection=${collectionId}`}>
+              <Camera className="h-4 w-4" />
+              {t("Capture")}
             </Link>
           </Button>
           {(draftCount ?? 0) > 0 ? (
@@ -477,7 +509,7 @@ export default function CollectionDetailPage() {
             onClick={handleToggleCollectionStar}
             disabled={isUpdatingCollectionStar}
           >
-            <Star className={`h-4 w-4 ${collectionStarred ? "fill-current" : ""}`} />
+            <Star className={`h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-active/button:scale-50 motion-reduce:transition-none ${collectionStarred ? "fill-current" : ""}`} />
             {collectionStarred ? t("Starred") : t("Star")}
           </Button>
           <CollectionArchive collectionId={collectionId} className="grow px-3 sm:grow-0 sm:px-4" />
@@ -507,12 +539,12 @@ export default function CollectionDetailPage() {
           </div>
         </Alert>
       ) : (
-        <section className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+        <section className="hidden gap-6 lg:grid lg:grid-cols-[2fr_1fr]">
           <Card>
             <Eyebrow>
               {t("Collection details")}
             </Eyebrow>
-            <SectionHeading className="mt-3 hidden lg:block">
+            <SectionHeading className="mt-3">
               {collectionState.data?.name}
             </SectionHeading>
             <p className="mt-3 text-sm text-muted-strong">
@@ -539,9 +571,6 @@ export default function CollectionDetailPage() {
                 {tc(collectionState.data?.star_count ?? 0, "{count} star", "{count} stars")}
               </span>
             </div>
-            {collectionStarError ? (
-              <p className="mt-4 text-sm text-destructive">{t(collectionStarError)}</p>
-            ) : null}
             <div className="mt-6 flex flex-wrap gap-4 text-sm text-muted-strong">
               <span className="inline-flex items-center gap-2">
                 <CalendarDays className="h-4 w-4 text-brand" />
@@ -615,7 +644,7 @@ export default function CollectionDetailPage() {
 
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="hidden sm:block">
             <Eyebrow>
               {t("Items")}
             </Eyebrow>
@@ -635,6 +664,7 @@ export default function CollectionDetailPage() {
               />
             </div>
             <div className="flex gap-2 sm:gap-3">
+              <ItemLayoutToggle layout={layout} onChange={setLayout} />
               <select
                 aria-label={t("Sort items")}
                 className="h-10 min-w-0 flex-1 rounded-full border border-border bg-card/90 px-3 text-sm text-muted-strong shadow-xs focus:border-brand-border focus:outline-hidden focus:ring-2 focus:ring-ring sm:flex-none"
@@ -831,10 +861,10 @@ export default function CollectionDetailPage() {
         </Card>
 
         {itemsState.status === "loading" ? (
-          <EmptyState
-            aria-busy="true">
-            {t("Loading items...")}
-          </EmptyState>
+          <CardSkeletons
+            label={t("Loading items...")}
+            className={layout === "gallery" ? "grid-cols-2 sm:grid-cols-3" : undefined}
+          />
         ) : itemsState.status === "error" ? (
           <Alert className="rounded-3xl p-6">
             <p className="text-sm font-medium text-destructive">
@@ -911,7 +941,7 @@ export default function CollectionDetailPage() {
           </Card>
         ) : (
           <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className={itemGridClassName(layout)}>
               {itemsState.data.map((item) => {
                 const metadataEntries = Object.entries(item.metadata ?? {});
                 const imageCount = item.image_count ?? 0;
@@ -946,6 +976,7 @@ export default function CollectionDetailPage() {
                     isHighlighted={item.is_highlight}
                     highlightClassName={highlightCardClass}
                     openLabel={t("Open")}
+                    layout={layout}
                   />
                 );
               })}

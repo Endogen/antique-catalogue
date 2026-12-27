@@ -459,7 +459,7 @@ export default function ItemDetailPage() {
                   onClick={handleToggleItemStar}
                   disabled={isUpdatingItemStar}
                 >
-                  <Star className={`h-4 w-4 ${itemStarred ? "fill-current" : ""}`} />
+                  <Star className={`h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-active/button:scale-50 motion-reduce:transition-none ${itemStarred ? "fill-current" : ""}`} />
                   {itemStarred ? t("Starred") : t("Star")}
                 </Button>
               </>

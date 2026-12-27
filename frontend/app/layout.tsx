@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Playfair_Display, Space_Grotesk } from "next/font/google";
 
 import { AppProviders } from "@/components/app-providers";
@@ -30,6 +30,13 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-touch-icon.png"
   }
+};
+
+export const viewport: Viewport = {
+  // Use the whole screen; the layout keeps clear of notches itself.
+  viewportFit: "cover",
+  // For the phone's status bar. ThemeProvider switches it with the app's own theme.
+  themeColor: "#fafaf9"
 };
 
 export default async function RootLayout({

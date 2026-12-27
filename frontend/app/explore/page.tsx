@@ -19,6 +19,8 @@ import { useAuth } from "@/components/auth-provider";
 import { useI18n } from "@/components/i18n-provider";
 import { PublicHeader } from "@/components/public-header";
 import { publicCollectionApi, type CollectionResponse } from "@/lib/api";
+import { CollectionCover } from "@/components/collection-cover";
+import { CardSkeletons } from "@/components/ui/skeleton";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { Eyebrow, SectionHeading } from "@/components/ui/typography";
@@ -224,11 +226,9 @@ export default function ExplorePage() {
           </div>
 
           {state.status === "loading" ? (
-            <EmptyState
-              className="mt-6"
-              aria-busy="true">
-              {t("Loading public collections...")}
-            </EmptyState>
+            <div className="mt-6">
+              <CardSkeletons label={t("Loading public collections...")} className="sm:grid-cols-1 lg:grid-cols-2" />
+            </div>
           ) : state.status === "error" ? (
             <Alert className="rounded-3xl p-6 mt-6">
               <p className="text-sm font-medium text-destructive">
@@ -273,25 +273,29 @@ export default function ExplorePage() {
               </div>
             </Card>
           ) : (
-            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+            <div className="mt-6 grid gap-4 stagger lg:grid-cols-2">
               {filtered.map((collection) => (
                 <Card
                   key={collection.id}
-                  className="transition hover:-translate-y-0.5 hover:shadow-md">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-2 rounded-full border border-success-border bg-success-muted px-3 py-1 text-xs font-medium text-success">
+                  padding="none"
+                  className="flex flex-col overflow-hidden transition duration-300 hover:-translate-y-0.5 hover:shadow-md">
+                  <CollectionCover href={`/explore/${collection.id}`} imageId={collection.cover_image_id} className="aspect-[4/3] sm:aspect-[16/10]">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-success-border bg-success-muted px-3 py-1 text-xs font-medium text-success shadow-xs">
                       <Globe2 className="h-3.5 w-3.5" />
                       {t("Public")}
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                  </CollectionCover>
+                  <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h3 className="min-w-0 text-xl font-semibold text-foreground">
+                      {collection.name}
+                    </h3>
+                    <span className="shrink-0 text-xs text-muted-foreground">
                       {t("Updated {date}", {
                         date: formatDate(collection.updated_at, locale)
                       })}
                     </span>
                   </div>
-                  <h3 className="mt-4 text-xl font-semibold text-foreground">
-                    {collection.name}
-                  </h3>
                   {collection.owner_username ? (
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t("By")}{" "}
@@ -307,7 +311,7 @@ export default function ExplorePage() {
                     {collection.description ??
                       t("This collection is ready to be explored.")}
                   </p>
-                  <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-5">
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-2">
                         <CalendarDays className="h-4 w-4 text-brand" />
@@ -330,6 +334,7 @@ export default function ExplorePage() {
                         <ArrowRight className="h-4 w-4" />
                       </Link>
                     </Button>
+                  </div>
                   </div>
                 </Card>
               ))}

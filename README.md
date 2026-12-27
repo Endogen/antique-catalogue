@@ -10,7 +10,7 @@ A responsive web platform for cataloguing antique items with custom metadata sch
 - **Custom Metadata Schemas** — Define per-collection fields (text, number, date, select, checkbox, timestamp) with validation, ordering, and privacy controls
 - **Backup & Restore** — Export complete owner ZIP backups and restore new private collections with validation
 - **Resumable Uploads** — Persistent photo queue with chunk recovery, retries, and duplicate prevention
-- **Image Management** — Upload, resize (original/large/medium/thumb), and drag-to-reorder item photos; full-screen lightbox viewer served the `large` variant rather than the full-size original
+- **Image Management** — Upload, resize (original/large/medium/thumb), and drag-to-reorder item photos; full-screen viewer with pinch, double-tap and wheel zoom that loads the `large` variant and fetches the original only when zoomed in; swipe for the next photo, swipe down to close
 - **Camera Capture** — Take photos directly from your browser on mobile devices; photos are downscaled in the browser to reduce upload time and storage; unsupported formats upload unchanged and the configured server size limit still applies
 - **Public Collections** — Share curated collections publicly while keeping others private
 - **User Authentication** — Email verification, password reset, JWT-based sessions with refresh tokens
@@ -18,13 +18,17 @@ A responsive web platform for cataloguing antique items with custom metadata sch
 - **Stars** — Star collections and items; leaderboard ranking by earned stars
 - **Activity Log** — Track item/collection creation, updates, and deletions
 - **Schema Templates** — Create reusable metadata schemas, copy between collections
+- **Collection Covers** — Each collection shows its spotlight item's photo, or otherwise its newest item's; drafts never appear
+- **Gallery & Detail Views** — Switch item lists between a photo grid and detailed cards; the choice is remembered on the device
+- **Home Screen App** — Install the site on a phone's home screen, with a shortcut to Speed Capture
 - **Dashboard** — Personal overview with collections summary and recent activity feed
 - **Light & Dark Theme** — Follows the system setting by default with an in-app toggle; applied before first paint, so there is no flash on load
 
 ### Speed Capture ⚡
 A mobile-optimized capture-first workflow for fast cataloguing:
 - Full-screen camera interface — no distractions, buttons always visible
-- Two-tap flow: **New Item** creates a draft, **Same Item** adds another photo
+- Live camera inside the page: one tap per photo, with light and zoom where the phone supports them. Browsers allow this only over HTTPS (or on localhost); without it, or without camera permission, capture uses the phone's own camera app
+- **New Item** creates a draft, **Same Item** adds another photo; tap a photo to check it or delete a failed shot
 - Live stats counter (items + photos captured)
 - Shooting never waits on the network: photos appear immediately, are saved on the device, and upload in the background through the resumable queue. Same-item photos keep their parent association across failures and reloads
 - Existing drafts shown as scrollable thumbnails when re-entering a collection

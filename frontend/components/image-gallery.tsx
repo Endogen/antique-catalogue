@@ -56,11 +56,12 @@ function GalleryPreviewImage({
   }
   return (
     <Image
+      key={resolvedSrc}
       src={resolvedSrc}
       alt={alt}
       width={640}
       height={640}
-      className="block h-full w-full object-cover"
+      className="block h-full w-full animate-fade object-cover"
       draggable={false}
       unoptimized
     />

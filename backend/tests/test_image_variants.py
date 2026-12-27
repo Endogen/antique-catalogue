@@ -170,9 +170,9 @@ def test_small_photo_is_encoded_once_for_identical_variants(monkeypatch):
     sizes = []
     encode = image_processing._encode_jpeg
 
-    def record_size(image):
+    def record_size(image, **options):
         sizes.append(image.size)
-        return encode(image)
+        return encode(image, **options)
 
     monkeypatch.setattr(image_processing, "_encode_jpeg", record_size)
     variants = generate_image_variants(_photo(80, 60)).as_dict()

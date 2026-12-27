@@ -1,3 +1,4 @@
+import { storageGet, storageSet } from "@/lib/storage";
 import { publishApiMutation } from "@/lib/api-mutations";
 
 export type MessageResponse = {
@@ -29,6 +30,7 @@ export type CollectionResponse = {
   is_featured?: boolean;
   item_count?: number | null;
   star_count?: number | null;
+  cover_image_id?: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -251,6 +253,7 @@ export type StarredCollectionResponse = {
   is_public: boolean;
   item_count: number;
   star_count: number;
+  cover_image_id?: number | null;
   starred_at: string;
   target_path: string;
   created_at: string;
@@ -390,32 +393,6 @@ const isBodyInit = (body: unknown): body is BodyInit =>
   isBlob(body) ||
   isArrayBuffer(body) ||
   isUrlSearchParams(body);
-
-const storageGet = (key: string): string | null => {
-  if (!isBrowser()) {
-    return null;
-  }
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-
-const storageSet = (key: string, value: string | null) => {
-  if (!isBrowser()) {
-    return;
-  }
-  try {
-    if (value === null) {
-      window.localStorage.removeItem(key);
-    } else {
-      window.localStorage.setItem(key, value);
-    }
-  } catch {
-    // Ignore storage failures (private mode, disabled storage, etc.)
-  }
-};
 
 export class ApiError extends Error {
   status: number;

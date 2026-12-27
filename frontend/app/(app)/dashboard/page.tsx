@@ -15,6 +15,8 @@ import {
   type ActivityLogResponse,
   type CollectionResponse
 } from "@/lib/api";
+import { CollectionCover } from "@/components/collection-cover";
+import { CardSkeletons } from "@/components/ui/skeleton";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { Card, EmptyState } from "@/components/ui/card";
@@ -119,9 +121,9 @@ export default function DashboardPage() {
           </p>
 
           {collectionsState.status === "loading" ? (
-            <EmptyState size="sm" className="p-4 mt-6">
-              {t("Loading your collections...")}
-            </EmptyState>
+            <div className="mt-6">
+              <CardSkeletons label={t("Loading your collections...")} count={2} imageClassName="h-32" />
+            </div>
           ) : collectionsState.status === "error" ? (
             <Alert className="p-4 mt-6">
               {t(collectionsState.error ?? "We couldn't load your collections.")}
@@ -131,12 +133,14 @@ export default function DashboardPage() {
               {t("No collections yet. Create one to start cataloguing.")}
             </div>
           ) : (
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <div className="mt-6 grid gap-4 stagger md:grid-cols-2">
               {recentCollections.map((collection) => (
                 <div
                   key={collection.id}
-                  className="rounded-2xl border border-border bg-card/90 p-4 shadow-xs"
+                  className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card/90 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:shadow-md"
                 >
+                  <CollectionCover href={`/collections/${collection.id}`} imageId={collection.cover_image_id} className="aspect-[3/2]" />
+                  <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-2">
                       <Folder className="h-3.5 w-3.5 text-brand" />
@@ -157,7 +161,7 @@ export default function DashboardPage() {
                         "Add a description to capture the story behind this collection."
                       )}
                   </p>
-                  <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="mt-auto flex items-center justify-between gap-3 pt-4 text-xs text-muted-foreground">
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="inline-flex items-center gap-2">
                         <CalendarDays className="h-3.5 w-3.5 text-brand" />
@@ -175,6 +179,7 @@ export default function DashboardPage() {
                         {t("Open")}
                       </Link>
                     </Button>
+                  </div>
                   </div>
                 </div>
               ))}

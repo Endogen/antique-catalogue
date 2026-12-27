@@ -40,7 +40,7 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(
 Card.displayName = "Card";
 
 const emptyStateVariants = cva(
-  "rounded-3xl border border-dashed border-border bg-card/80 text-sm text-muted-foreground",
+  "rounded-3xl border border-dashed border-border bg-card/80 text-sm text-muted-foreground motion-safe:aria-busy:animate-pulse",
   {
     variants: {
       size: {

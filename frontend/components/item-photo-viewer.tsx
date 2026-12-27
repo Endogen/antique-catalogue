@@ -34,11 +34,12 @@ function PhotoImage({
   }
   return (
     <Image
+      key={resolvedSrc}
       src={resolvedSrc}
       alt={alt}
       width={size}
       height={size}
-      className={className}
+      className={cn("animate-fade", className)}
       draggable={false}
       unoptimized
     />

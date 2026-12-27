@@ -34,6 +34,8 @@ import {
   type CollectionResponse,
   type ItemResponse
 } from "@/lib/api";
+import { itemGridClassName, ItemLayoutToggle, useItemLayout } from "@/components/item-layout";
+import { CardSkeletons } from "@/components/ui/skeleton";
 import { queryKeys } from "@/lib/query-keys";
 import { toLoadState } from "@/lib/query-state";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -113,6 +115,7 @@ export default function PublicCollectionPage() {
   );
 
   const queryClient = useQueryClient();
+  const [layout, setLayout] = useItemLayout();
   const [search, setSearch] = React.useState("");
   const [sort, setSort] = React.useState(sortOptions[0]?.value ?? "-created_at");
   const [filterImages, setFilterImages] = React.useState(false);
@@ -405,7 +408,7 @@ export default function PublicCollectionPage() {
                   aria-label={collectionStarred ? t("Starred") : t("Star")}
                   title={collectionStarred ? t("Starred") : t("Star")}
                 >
-                  <Star className={`h-4 w-4 ${collectionStarred ? "fill-current" : ""}`} />
+                  <Star className={`h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-active/button:scale-50 motion-reduce:transition-none ${collectionStarred ? "fill-current" : ""}`} />
                 </Button>
               ) : null}
               <Button
@@ -488,7 +491,10 @@ export default function PublicCollectionPage() {
                   {collectionState.data?.description ??
                     t("This collection is ready to explore.")}
                 </p>
-                <div className="mt-6 flex flex-wrap gap-4 text-sm text-muted-strong">
+                <p className="mt-3 text-xs text-muted-foreground lg:hidden">
+                  {t("Updated {date}", { date: formatDate(collectionState.data?.updated_at) })}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2 text-sm text-muted-strong lg:mt-6 lg:gap-4">
                   <span className="inline-flex items-center gap-2 rounded-full border border-success-border bg-success-muted px-3 py-1 text-xs font-medium text-success">
                     <Globe2 className="h-3.5 w-3.5" />
                     {t("Public access")}
@@ -503,7 +509,7 @@ export default function PublicCollectionPage() {
                 </div>
               </Card>
 
-              <Card tone="subtle">
+              <Card tone="subtle" className="hidden lg:block">
                 <Eyebrow>
                   {t("Collection timeline")}
                 </Eyebrow>
@@ -570,6 +576,7 @@ export default function PublicCollectionPage() {
                   </option>
                 ))}
               </select>
+              <ItemLayoutToggle layout={layout} onChange={setLayout} />
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <label className="flex cursor-pointer items-center gap-2 rounded-full border border-border bg-card/90 px-3 py-2 text-muted-strong shadow-xs">
                   <input
@@ -595,11 +602,9 @@ export default function PublicCollectionPage() {
         </div>
 
         {itemsState.status === "loading" ? (
-          <EmptyState
-            className="mt-6"
-            aria-busy="true">
-            {t("Loading items...")}
-          </EmptyState>
+          <div className="mt-6">
+            <CardSkeletons label={t("Loading items...")} className={layout === "gallery" ? "grid-cols-2 sm:grid-cols-3" : undefined} />
+          </div>
         ) : itemsState.status === "error" ? (
           <Alert className="rounded-3xl p-6 mt-6">
             <p className="text-sm font-medium text-destructive">
@@ -677,7 +682,7 @@ export default function PublicCollectionPage() {
                 </div>
               </Card>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className={itemGridClassName(layout)}>
                 {itemsState.data.map((item) => {
                   const metadataEntries = Object.entries(item.metadata ?? {});
                   const imageId = item.primary_image_id ?? null;
@@ -714,6 +719,7 @@ export default function PublicCollectionPage() {
                       imageCountLabel={imageLabel}
                       isHighlighted={item.is_highlight}
                       highlightClassName={highlightCardClass}
+                      layout={layout}
                       onToggleStar={
                         showAuthenticatedCtas
                           ? () => {

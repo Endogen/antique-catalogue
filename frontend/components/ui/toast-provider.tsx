@@ -103,7 +103,7 @@ export function ToastProvider({
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2">
+      <div className="pointer-events-none fixed bottom-[calc(var(--bottom-bar)+1rem)] right-4 z-50 flex max-w-sm flex-col gap-2">
         {toasts.map((currentToast) => (
           <ToastItem key={currentToast.id} toast={currentToast} onDismiss={dismissToast} />
         ))}

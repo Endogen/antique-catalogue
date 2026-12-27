@@ -3,9 +3,8 @@
 import { enqueuePhoto, scheduleUpload, type UploadResult } from "@/lib/upload-queue";
 
 import * as React from "react";
-import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Camera,
@@ -15,6 +14,8 @@ import {
   Layers,
   Loader2,
   Plus,
+  Trash2,
+  Video,
   Zap,
 } from "lucide-react";
 
@@ -28,10 +29,14 @@ import {
   type ItemResponse,
 } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
+import { storageGet, storageSet } from "@/lib/storage";
 import { useQuery } from "@tanstack/react-query";
 
+import { AuthenticatedImage } from "@/components/authenticated-image";
+import { CameraView } from "@/components/camera-view";
 import { useI18n } from "@/components/i18n-provider";
-import { useAuthenticatedImageUrl } from "@/lib/use-authenticated-image";
+import { Lightbox } from "@/components/lightbox";
+import { supportsLiveCamera, useCamera, type CameraShot } from "@/lib/use-camera";
 import { cn } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import { SectionHeading } from "@/components/ui/typography";
@@ -43,9 +48,14 @@ import { UploadQueueButton } from "@/components/upload-queue";
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
 
+const CAMERA_KEY = "antique_capture_camera";
+
 type CapturedImage = {
   id: string;
   imageId: number;
+  /** The upload that produced it, when it was taken in this session. */
+  uploadId?: string;
+  previewUrl?: string;
 };
 
 type CapturedItem = {
@@ -83,29 +93,13 @@ type CaptureState = {
   existingDraftsHasMore: boolean;
 };
 
-function AuthenticatedImage({
-  src,
-  alt,
-  className,
-}: {
-  src: string;
-  alt: string;
-  className: string;
-}) {
-  const resolvedSrc = useAuthenticatedImageUrl(src);
-  if (!resolvedSrc) {
-    return <div aria-hidden="true" className={cn("bg-muted", className)} />;
+/** Taken in the page's own camera: a small local copy saves downloading it again. */
+function ShotImage({ image, alt, className }: { image: CapturedImage; alt: string; className: string }) {
+  if (image.previewUrl) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={image.previewUrl} alt={alt} className={className} />;
   }
-  return (
-    <Image
-      src={resolvedSrc}
-      alt={alt}
-      width={512}
-      height={512}
-      className={className}
-      unoptimized
-    />
-  );
+  return <AuthenticatedImage src={imageApi.url(image.imageId, "thumb")} alt={alt} className={className} />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -163,7 +157,7 @@ function CollectionPicker({
             </Button>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2 stagger">
             {collections.map((c) => (
               <button
                 key={c.id}
@@ -171,8 +165,12 @@ function CollectionPicker({
                 className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-left shadow-xs transition hover:border-brand-border hover:bg-brand-muted/50 active:scale-[0.98]"
                 onClick={() => onSelect(c)}
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-                  <Layers className="h-5 w-5" />
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
+                  {c.cover_image_id ? (
+                    <AuthenticatedImage src={imageApi.url(c.cover_image_id, "thumb")} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <Layers className="h-5 w-5" />
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">
@@ -202,19 +200,21 @@ function ThumbnailStrip({
   items,
   currentItemId,
   pendingShots,
+  onOpen,
 }: {
   items: CapturedItem[];
   currentItemId: number | null;
   pendingShots: PendingShot[];
+  onOpen: (image: CapturedImage) => void;
 }) {
+  const { t } = useI18n();
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const currentItem = items.find((i) => i.itemId === currentItemId);
   const confirmed = currentItem?.images ?? [];
 
   React.useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
-    }
+    const strip = scrollRef.current;
+    strip?.scrollTo?.({ left: strip.scrollWidth, behavior: "smooth" });
   }, [confirmed.length, pendingShots.length]);
 
   if (confirmed.length === 0 && pendingShots.length === 0) return null;
@@ -224,31 +224,30 @@ function ThumbnailStrip({
       ref={scrollRef}
       className="flex gap-2 overflow-x-auto pb-1 scrollbar-none"
     >
-      {confirmed.map((img) => (
-        <div
-          key={img.id}
-          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 border-white shadow-xs"
+      {confirmed.map((img, index) => (
+        <button
+          key={img.uploadId ?? img.id}
+          type="button"
+          onClick={() => onOpen(img)}
+          aria-label={t("Open photo {count}", { count: index + 1 })}
+          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 border-white shadow-xs transition active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <AuthenticatedImage
-            src={imageApi.url(img.imageId, "thumb")}
-            alt=""
-            className="h-full w-full object-cover"
-          />
-        </div>
+          <ShotImage image={img} alt="" className="h-full w-full object-cover" />
+        </button>
       ))}
       {pendingShots.map((shot) => (
         <div
           key={shot.id}
-          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 border-white shadow-xs transition duration-300 ease-out starting:opacity-0 motion-safe:starting:scale-75"
+          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 border-white/70 shadow-xs transition duration-300 ease-out starting:opacity-0 motion-safe:starting:scale-75"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={shot.previewUrl}
             alt=""
-            className="h-full w-full object-cover opacity-60"
+            className="h-full w-full object-cover"
           />
-          <span className="absolute inset-0 flex items-center justify-center bg-panel/30">
-            <Loader2 className="h-4 w-4 animate-spin text-white" />
+          <span className="absolute bottom-0.5 right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60">
+            <Loader2 className="h-3 w-3 animate-spin text-white" />
           </span>
         </div>
       ))}
@@ -275,6 +274,8 @@ function CaptureScreen({
   existingDraftsHasMore,
   onExit,
   onReview,
+  onDeletePhoto,
+  onError,
 }: {
   collection: CollectionResponse;
   items: CapturedItem[];
@@ -287,9 +288,11 @@ function CaptureScreen({
   existingDraftsLoading: boolean;
   existingDraftsHasMore: boolean;
   onLoadMoreDrafts: () => void;
-  onCapture: (file: File, mode: "new" | "same") => void;
+  onCapture: (file: File, mode: "new" | "same", thumbnail?: Blob) => void;
   onExit: () => void;
   onReview: () => void;
+  onDeletePhoto: (image: CapturedImage) => Promise<void>;
+  onError: (message: string) => void;
 }) {
   const { t, tc } = useI18n();
   const cameraRef = React.useRef<HTMLInputElement>(null);
@@ -299,6 +302,56 @@ function CaptureScreen({
     currentItemId !== null || currentUploadId !== null;
   const uploading = pendingShots.length > 0;
   useImmersiveShell(true);
+
+  const [canUseLive] = React.useState(supportsLiveCamera);
+  const [live, setLive] = React.useState(
+    () => canUseLive && storageGet(CAMERA_KEY) !== "app"
+  );
+  const camera = useCamera(live);
+  const chooseCamera = (choice: "live" | "app") => {
+    storageSet(CAMERA_KEY, choice);
+    setLive(choice === "live");
+  };
+  // Permission refused or no camera: carry on with the phone's camera app.
+  React.useEffect(() => {
+    if (camera.status === "unavailable") setLive(false);
+  }, [camera.status]);
+
+  const [openPhoto, setOpenPhoto] = React.useState<CapturedImage | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+  const deletePhoto = async () => {
+    if (!openPhoto) return;
+    setDeleting(true);
+    await onDeletePhoto(openPhoto);
+    setDeleting(false);
+    setOpenPhoto(null);
+  };
+  const strip = (
+    <ThumbnailStrip
+      items={items}
+      currentItemId={currentItemId}
+      pendingShots={pendingShots}
+      onOpen={setOpenPhoto}
+    />
+  );
+  const lightbox = (
+    <Lightbox
+      open={openPhoto !== null}
+      src={openPhoto ? imageApi.url(openPhoto.imageId, "large") : null}
+      onClose={() => setOpenPhoto(null)}
+      action={
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={() => void deletePhoto()}
+          className="flex h-10 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 text-sm font-medium text-white transition hover:bg-white/20 disabled:opacity-50"
+        >
+          {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+          {t("Delete photo")}
+        </button>
+      }
+    />
+  );
 
   const triggerCapture = (mode: "new" | "same") => {
     pendingModeRef.current = mode;
@@ -313,8 +366,31 @@ function CaptureScreen({
     e.target.value = "";
   };
 
+  if (live) {
+    return (
+      <>
+        <CameraView
+          camera={camera}
+          title={collection.name}
+          summary={`${tc(stats.items, "{count} item", "{count} items")} · ${tc(stats.images, "{count} photo", "{count} photos")}`}
+          strip={strip}
+          error={uploadError}
+          hasCurrentItem={hasCurrentItem}
+          canReview={stats.items > 0 && !uploading}
+          onShot={(shot: CameraShot, mode) => onCapture(shot.file, mode, shot.thumbnail)}
+          onError={onError}
+          onExit={onExit}
+          onReview={onReview}
+          onUseCameraApp={() => chooseCamera("app")}
+        />
+        {lightbox}
+      </>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-background">
+      {lightbox}
       <div className="mx-auto flex min-h-full w-full max-w-lg flex-col">
       {/* Hidden camera input */}
       <input
@@ -361,11 +437,7 @@ function CaptureScreen({
 
       {/* Thumbnail strip */}
       <div className="min-h-15 px-4 pt-2">
-        <ThumbnailStrip
-          items={items}
-          currentItemId={currentItemId}
-          pendingShots={pendingShots}
-        />
+        {strip}
       </div>
 
       {/* Existing drafts */}
@@ -431,6 +503,13 @@ function CaptureScreen({
           <Alert className="rounded-xl px-4 py-2">
             {t(uploadError)}
           </Alert>
+        ) : null}
+
+        {canUseLive ? (
+          <Button variant="ghost" size="sm" onClick={() => chooseCamera("live")}>
+            <Video className="h-4 w-4" />
+            {t("Use live camera")}
+          </Button>
         ) : null}
       </div>
 
@@ -531,8 +610,8 @@ function ReviewScreen({
           >
             {item.images[0] ? (
               <div className="aspect-square overflow-hidden bg-muted">
-                <AuthenticatedImage
-                  src={imageApi.url(item.images[0].imageId, "thumb")}
+                <ShotImage
+                  image={item.images[0]}
                   alt={item.name}
                   className="h-full w-full object-cover transition group-hover:scale-105"
                 />
@@ -579,8 +658,9 @@ function ReviewScreen({
 /*  Main Page                                                          */
 /* ------------------------------------------------------------------ */
 
-export default function SpeedCapturePage() {
+function SpeedCapture() {
   const router = useRouter();
+  const requestedId = Number(useSearchParams().get("collection"));
   const { t } = useI18n();
 
   const [state, setState] = React.useState<CaptureState>({
@@ -606,9 +686,11 @@ export default function SpeedCapturePage() {
   const captureGroupRef = React.useRef<{ uploadId: string; itemId?: number } | null>(null);
   const sessionRef = React.useRef(0);
   const previewUrlsRef = React.useRef(new Set<string>());
+  const thumbnailsRef = React.useRef(new Map<string, string>());
   React.useEffect(() => {
     const urls = previewUrlsRef.current;
-    return () => { urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); };
+    const thumbnails = thumbnailsRef.current;
+    return () => { urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); thumbnails.clear(); };
   }, []);
 
   React.useEffect(() => {
@@ -620,7 +702,10 @@ export default function SpeedCapturePage() {
         if (result.mode === "item" || current.selectedCollection?.id !== result.collection_id) return current;
         if (current.items.some(item => item.images.some(image => image.imageId === result.image_id))) return current;
         const exists = current.items.some(item => item.itemId === result.item_id);
-        const image = { id: String(result.image_id), imageId: result.image_id };
+        const image = {
+          id: String(result.image_id), imageId: result.image_id,
+          uploadId: result.upload_id, previewUrl: thumbnailsRef.current.get(result.upload_id ?? "")
+        };
         const items = exists
           ? current.items.map(item => item.itemId === result.item_id ? { ...item, images: [...item.images, image] } : item)
           : [...current.items, { itemId: result.item_id, name: result.item_name, images: [image] }];
@@ -638,7 +723,10 @@ export default function SpeedCapturePage() {
 
   const collectionsQuery = useQuery({
     queryKey: queryKeys.collections.list(),
-    queryFn: ({ signal }) => collectionApi.list({ signal })
+    queryFn: ({ signal }) => collectionApi.list({ signal }),
+    // Every upload marks the list as outdated. Fetching it again after each
+    // photo would only slow the next upload down; the picker fetches it.
+    enabled: state.status === "pick-collection"
   });
 
   const { refetch: refetchCollections } = collectionsQuery;
@@ -698,6 +786,16 @@ export default function SpeedCapturePage() {
     }
   };
 
+  // "Capture" on a collection page skips the question which collection.
+  const requested = collectionsData?.find((entry) => entry.id === requestedId);
+  const openedRequestRef = React.useRef(false);
+  const selectRequested = React.useEffectEvent(() => {
+    if (!requested || openedRequestRef.current) return;
+    openedRequestRef.current = true;
+    void handleSelectCollection(requested);
+  });
+  React.useEffect(() => { selectRequested(); }, [requested]);
+
   const loadMoreDrafts = async () => {
     const collection = state.selectedCollection;
     if (!collection || state.existingDraftsLoading) return;
@@ -712,13 +810,13 @@ export default function SpeedCapturePage() {
     }
   };
 
-  const handleCapture = (file: File, mode: "new" | "same") => {
+  const handleCapture = (file: File, mode: "new" | "same", thumbnail?: Blob) => {
     const collection = state.selectedCollection;
     if (!collection) return;
 
     const shot: PendingShot = {
       id: createUuid(),
-      previewUrl: URL.createObjectURL(file),
+      previewUrl: URL.createObjectURL(thumbnail ?? file),
       mode
     };
     setState((s) => ({
@@ -739,6 +837,8 @@ export default function SpeedCapturePage() {
       setState(s => ({ ...s, currentItemId: null, currentUploadId: shot.id }));
     }
     previewUrlsRef.current.add(shot.previewUrl);
+    // Small enough to keep, so the strip never downloads what was just taken.
+    if (thumbnail) thumbnailsRef.current.set(shot.id, shot.previewUrl);
 
     // Only disk writes wait for one another. Every selected file is durable
     // before waiting for preceding network requests, including its parent link.
@@ -747,7 +847,7 @@ export default function SpeedCapturePage() {
         ? { mode: "capture-new", collection_id: collection.id }
         : { mode: "capture-add", collection_id: collection.id,
             ...(parentItemId === null ? {} : { item_id: parentItemId }) },
-      file, { id: shot.id, parentUploadId }
+      file, { id: shot.id, parentUploadId, prepared: Boolean(thumbnail) }
     );
     void queued
       .then(scheduleUpload)
@@ -764,8 +864,10 @@ export default function SpeedCapturePage() {
         }));
       })
       .finally(() => {
-        URL.revokeObjectURL(shot.previewUrl);
-        previewUrlsRef.current.delete(shot.previewUrl);
+        if (!thumbnail) {
+          URL.revokeObjectURL(shot.previewUrl);
+          previewUrlsRef.current.delete(shot.previewUrl);
+        }
         if (sessionRef.current !== session) return;
         setState((s) => ({
           ...s,
@@ -774,9 +876,42 @@ export default function SpeedCapturePage() {
       });
   };
 
+  const handleDeletePhoto = async (image: CapturedImage) => {
+    const collection = state.selectedCollection;
+    const item = state.items.find(entry => entry.images.some(photo => photo.id === image.id));
+    if (!collection || !item) return;
+    const isLast = item.images.length === 1;
+    try {
+      if (isLast && item.itemId === state.currentItemId && state.pendingShots.length > 0) {
+        throw new Error("Wait until the other photos are uploaded.");
+      }
+      // A draft exists only for its photos, so it goes with the last one.
+      if (isLast) await itemApi.delete(collection.id, item.itemId);
+      else await imageApi.delete(item.itemId, image.imageId);
+    } catch (error) {
+      const message = isApiError(error) ? error.detail : (error as Error).message;
+      setState(s => ({ ...s, uploadErrorId: null, uploadError: message }));
+      return;
+    }
+    if (isLast && captureGroupRef.current?.itemId === item.itemId) captureGroupRef.current = null;
+    setState(s => {
+      const items = s.items
+        .map(entry => entry.itemId === item.itemId
+          ? { ...entry, images: entry.images.filter(photo => photo.id !== image.id) } : entry)
+        .filter(entry => entry.images.length > 0);
+      const gone = isLast && s.currentItemId === item.itemId;
+      return { ...s, items,
+        currentItemId: gone ? null : s.currentItemId,
+        currentUploadId: gone ? null : s.currentUploadId,
+        stats: { items: items.length, images: Math.max(0, s.stats.images - 1) } };
+    });
+  };
+
   const handleExit = () => {
     if (state.items.length > 0) {
       setState((s) => ({ ...s, status: "reviewing" }));
+    } else if (requested) {
+      router.push(`/collections/${requested.id}`);
     } else {
       setState((s) => ({
         ...s,
@@ -853,9 +988,19 @@ export default function SpeedCapturePage() {
         onCapture={handleCapture}
         onExit={handleExit}
         onReview={handleReview}
+        onDeletePhoto={handleDeletePhoto}
+        onError={(message) => setState(s => ({ ...s, uploadErrorId: null, uploadError: message }))}
       />
     );
   }
 
   return null;
+}
+
+export default function SpeedCapturePage() {
+  return (
+    <React.Suspense>
+      <SpeedCapture />
+    </React.Suspense>
+  );
 }

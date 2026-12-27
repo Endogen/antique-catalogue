@@ -90,5 +90,6 @@ class CollectionResponse(BaseModel):
     is_featured: bool
     item_count: int | None = None
     star_count: int | None = None
+    cover_image_id: int | None = None
     created_at: UtcDatetime
     updated_at: UtcDatetime

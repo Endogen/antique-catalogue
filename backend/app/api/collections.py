@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.db.catalogue_queries import primary_image_id
+from app.db.catalogue_queries import cover_image_id, primary_image_id
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.collection_star import CollectionStar
@@ -75,6 +75,10 @@ def _collection_star_count(collection_id: int):
     )
 
 
+def _cover_id(db: Session, collection_id: int) -> int | None:
+    return db.scalar(select(cover_image_id()).where(Collection.id == collection_id))
+
+
 def _collection_star_counts_subquery():
     return (
         select(
@@ -106,6 +110,7 @@ def list_collections(
             Collection,
             func.coalesce(item_counts.c.item_count, 0),
             func.coalesce(star_counts.c.star_count, 0),
+            cover_image_id(),
         )
         .outerjoin(item_counts, item_counts.c.collection_id == Collection.id)
         .outerjoin(star_counts, star_counts.c.collection_id == Collection.id)
@@ -113,7 +118,8 @@ def list_collections(
         .order_by(Collection.created_at.desc())
     ).all()
     collections: list[Collection] = []
-    for collection, item_count, star_count in rows:
+    for collection, item_count, star_count, cover_id in rows:
+        setattr(collection, "cover_image_id", cover_id)
         setattr(collection, "item_count", item_count)
         setattr(collection, "star_count", star_count)
         setattr(collection, "owner_username", current_user.username)
@@ -216,6 +222,7 @@ def get_collection(
     collection = _get_collection_or_404(db, collection_id, current_user.id)
     item_count = db.execute(_collection_item_count(collection.id)).scalar_one()
     star_count = db.execute(_collection_star_count(collection.id)).scalar_one()
+    setattr(collection, "cover_image_id", _cover_id(db, collection.id))
     setattr(collection, "item_count", item_count)
     setattr(collection, "star_count", star_count)
     setattr(collection, "owner_username", current_user.username)
@@ -254,6 +261,7 @@ def update_collection(
     db.refresh(collection)
     item_count = db.execute(_collection_item_count(collection.id)).scalar_one()
     star_count = db.execute(_collection_star_count(collection.id)).scalar_one()
+    setattr(collection, "cover_image_id", _cover_id(db, collection.id))
     setattr(collection, "item_count", item_count)
     setattr(collection, "star_count", star_count)
     setattr(collection, "owner_username", current_user.username)
@@ -390,6 +398,7 @@ def list_public_collections(db: Session = Depends(get_db)) -> list[CollectionRes
             func.coalesce(item_counts.c.item_count, 0),
             func.coalesce(star_counts.c.star_count, 0),
             User.username,
+            cover_image_id(),
         )
         .join(User, User.id == Collection.owner_id)
         .outerjoin(item_counts, item_counts.c.collection_id == Collection.id)
@@ -398,7 +407,8 @@ def list_public_collections(db: Session = Depends(get_db)) -> list[CollectionRes
         .order_by(Collection.created_at.desc())
     ).all()
     collections: list[Collection] = []
-    for collection, item_count, star_count, owner_username in rows:
+    for collection, item_count, star_count, owner_username, cover_id in rows:
+        setattr(collection, "cover_image_id", cover_id)
         setattr(collection, "item_count", item_count)
         setattr(collection, "star_count", star_count)
         setattr(collection, "owner_username", owner_username)
@@ -418,6 +428,7 @@ def get_featured_collection(db: Session = Depends(get_db)) -> CollectionResponse
         .first()
     )
     if collection:
+        setattr(collection, "cover_image_id", _cover_id(db, collection.id))
         item_count = db.execute(_public_collection_item_count(collection.id)).scalar_one()
         star_count = db.execute(_collection_star_count(collection.id)).scalar_one()
         owner_username = db.execute(
@@ -466,6 +477,7 @@ def get_featured_collection_items(db: Session = Depends(get_db)) -> list[Feature
 @public_router.get("/{collection_id}", response_model=CollectionResponse)
 def get_public_collection(collection_id: int, db: Session = Depends(get_db)) -> CollectionResponse:
     collection = _get_public_collection_or_404(db, collection_id)
+    setattr(collection, "cover_image_id", _cover_id(db, collection.id))
     item_count = db.execute(_public_collection_item_count(collection.id)).scalar_one()
     star_count = db.execute(_collection_star_count(collection.id)).scalar_one()
     owner_username = db.execute(

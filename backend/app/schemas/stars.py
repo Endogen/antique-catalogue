@@ -17,6 +17,7 @@ class StarredCollectionResponse(BaseModel):
     is_public: bool
     item_count: int
     star_count: int
+    cover_image_id: int | None = None
     starred_at: UtcDatetime
     target_path: str
     created_at: UtcDatetime

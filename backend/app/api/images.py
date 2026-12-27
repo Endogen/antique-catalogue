@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from importlib.util import find_spec
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_optional_user
-from app.api.photo_uploads import add_photo, commit_photo, read_photo
+from app.api.photo_uploads import add_photo, commit_photo, encode_photo, read_photo
 from app.db.session import get_db
 from app.models.collection import Collection
 from app.models.item import Item
@@ -126,10 +126,13 @@ if MULTIPART_AVAILABLE:
         db: Session = Depends(get_db),
     ) -> ItemImageResponse:
         filename, payload = read_photo(file)
+        _get_item_or_404(db, item_id, current_user.id)
+        variants = encode_photo(db, payload)
+        image = add_photo(db, item_id, filename)
+        # Look again: the item may have moved to another collection meanwhile.
         item = _get_item_or_404(db, item_id, current_user.id)
-        image = add_photo(db, item.id, filename)
         output_dir = item_upload_dir(current_user.id, item.collection_id, item.id)
-        commit_photo(db, payload, output_dir, image.id)
+        commit_photo(db, variants, output_dir, image.id)
         db.refresh(image)
         return image
 else:
@@ -236,9 +239,10 @@ def delete_image(
 def serve_image(
     image_id: int,
     variant: str,
+    if_none_match: str | None = Header(None),
     current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
-) -> FileResponse:
+) -> Response:
     image, item, collection = _get_image_with_context(db, image_id)
     _require_item_access(item, collection, current_user)
 
@@ -278,9 +282,15 @@ def serve_image(
     headers = (
         PUBLIC_CACHE_HEADERS if collection.is_public and not item.is_draft else NO_CACHE_HEADERS
     )
+    stat = path.stat()
+    # Starlette sets this header but leaves answering conditional requests to us.
+    headers = {**headers, "ETag": f'"{image.id}-{stat.st_mtime_ns:x}-{stat.st_size:x}"'}
+    if if_none_match and headers["ETag"] in if_none_match:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return FileResponse(
         path,
         media_type="image/jpeg",
         filename=filename,
         headers=headers,
+        stat_result=stat,
     )

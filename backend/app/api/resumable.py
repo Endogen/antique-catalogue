@@ -12,7 +12,13 @@ from starlette.requests import ClientDisconnect
 
 from app.api.deps import get_current_user
 from app.api.images import _get_item_or_404
-from app.api.photo_uploads import add_photo, commit_photo, photo_filename, photo_limit_message
+from app.api.photo_uploads import (
+    add_photo,
+    commit_photo,
+    encode_photo,
+    photo_filename,
+    photo_limit_message,
+)
 from app.api.speed_capture import _get_own_collection_or_404, create_draft
 from app.core.settings import get_settings
 from app.db.session import get_db
@@ -190,6 +196,11 @@ def complete(
     upload_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     session = own(db, upload_id, user)
+    variants = None
+    if session.result is None and session.received == session.size:
+        target_item(db, session.target, user)
+        variants = encode_photo(db, session.data)
+        session = own(db, upload_id, user)
     # Serialize finalizers (including different workers) before inspecting the receipt.
     db.execute(
         update(UploadSession)
@@ -199,7 +210,7 @@ def complete(
     db.refresh(session)
     if session.result is not None:
         return status(session)
-    if session.received != session.size:
+    if variants is None or session.received != session.size:
         raise HTTPException(409, "Upload is incomplete")
     item = target_item(db, session.target, user)
     if item is None:
@@ -222,9 +233,8 @@ def complete(
         ),
     )
     session.result = result
-    payload = session.data
     session.data = b""
-    commit_photo(db, payload, output, image.id)
+    commit_photo(db, variants, output, image.id)
     return status(session)
 
 
